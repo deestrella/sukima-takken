@@ -1,5 +1,5 @@
 ﻿// オフラインで動かすための保存係。中身を変えたら VERSION を上げる
-const VERSION = 'tk-v19';
+const VERSION = 'tk-v20';
 const FILES = [
   './', 'index.html', 'assets/style.css', 'assets/figs.js', 'assets/app.js', 'assets/shiba.webp', 'assets/shiba-think.webp',
   'assets/shiba-genba.webp', 'assets/shiba-yorokobi.webp',
