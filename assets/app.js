@@ -1,0 +1,476 @@
+// 宅建プラス — 一問一答・まとめ・用語集をつなげた学習ページ
+'use strict';
+
+const STORE_KEY = 'tk-state';
+const DAY = 24 * 60 * 60 * 1000;
+// 正解するたびに箱が1つ上がり、次に出るまでの日数がのびる
+const INTERVALS = [0, 1, 3, 7, 14, 30, 60];
+const DAILY = 10; // 今日の問題の上限
+
+let D = null;          // 読み込んだデータ
+let st = { q: {} };    // 学習記録
+let session = null;    // 一問一答の進行中の状態
+
+// ---------- 保存 ----------
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(STORE_KEY)); if (s && s.q) st = s; } catch (e) {}
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) {}
+}
+// 記録を文字列(コード)にする・戻す。日本語がないので base64 でそのまま運べる
+const CODE_HEAD = 'TK1:';
+function exportCode() {
+  return CODE_HEAD + btoa(JSON.stringify({ q: st.q, at: Date.now() }));
+}
+function parseCode(text) {
+  const s = String(text || '').replace(/\s+/g, '');
+  if (!s.startsWith(CODE_HEAD)) return null;
+  try { const o = JSON.parse(atob(s.slice(CODE_HEAD.length))); return o && o.q && typeof o.q === 'object' ? o : null; } catch (e) { return null; }
+}
+// 読み込みは「合わせる」。同じ問題は、たくさん解いている方(同じならあとに出る方)を残す。今の記録は消さない
+function mergeRecords(inQ) {
+  let n = 0;
+  for (const [id, r] of Object.entries(inQ)) {
+    if (!r || typeof r.box !== 'number' || typeof r.due !== 'number') continue;
+    const cur = st.q[id];
+    if (!cur || r.seen > cur.seen || (r.seen === cur.seen && r.due > cur.due)) { st.q[id] = { box: r.box, due: r.due, seen: r.seen || 0, wrong: r.wrong || 0 }; n++; }
+  }
+  save();
+  return n;
+}
+
+// ---------- 復習の仕組み ----------
+function record(id, correct, now = Date.now()) {
+  const r = st.q[id] || { box: 0, due: 0, seen: 0, wrong: 0 };
+  r.seen++;
+  if (correct) { r.box = Math.min(r.box + 1, INTERVALS.length - 1); }
+  else { r.box = 0; r.wrong++; }
+  r.due = now + INTERVALS[r.box] * DAY;
+  st.q[id] = r;
+  save();
+}
+function todaySet(pool, now = Date.now()) {
+  const due = pool.filter(q => st.q[q.id] && st.q[q.id].due <= now)
+    .sort((a, b) => st.q[a.id].due - st.q[b.id].due);
+  const fresh = pool.filter(q => !st.q[q.id]);
+  return due.concat(fresh).slice(0, DAILY);
+}
+// 範囲をえらんで解くとき: 復習の時期が来たもの → まだ解いていないもの → 残り(次に出る予定が近い順)
+function pickSet(pool, now = Date.now()) {
+  const first = todaySet(pool, now);
+  if (first.length >= DAILY) return first;
+  const rest = pool.filter(q => !first.includes(q)).sort((a, b) => st.q[a.id].due - st.q[b.id].due);
+  return first.concat(rest).slice(0, DAILY);
+}
+// まちがえたことがあって、まだ身についていない問題(箱の低い順)
+const weakPool = () => D.questions.filter(q => st.q[q.id] && st.q[q.id].wrong > 0 && st.q[q.id].box < 3)
+  .sort((a, b) => st.q[a.id].box - st.q[b.id].box || st.q[b.id].wrong - st.q[a.id].wrong);
+const freqPool = () => D.questions.filter(q => { const t = byId(D.topics, q.topic); return t && t.freq; });
+const fieldPool = f => D.questions.filter(q => { const t = byId(D.topics, q.topic); return t && t.field === f; });
+
+// ---------- 道具 ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = s => String(s ?? '').normalize('NFKC').toLowerCase();
+const byId = (arr, id) => arr.find(x => x.id === id);
+const field = id => byId(D.fields, id);
+const topic = id => byId(D.topics, id);
+const term = id => byId(D.terms, id);
+const draft = item => item.checked ? '' : '<span class="draft">下書き・未確認</span>';
+// 宅建の過去問でよく出るテーマの印。freq: 'a'(毎年出る) / 'b'(よく出る)
+const hindo = t => t && t.freq ? `<span class="hindo hindo-${t.freq}">${t.freq === 'a' ? '🔥毎年出る' : '⭐よく出る'}</span>` : '';
+const figure = id => {
+  const f = (window.TK_FIGS || {})[id];
+  return f ? `<figure class="fig" data-fig="${esc(id)}">${f.svg}<figcaption>${esc(f.caption)}</figcaption></figure>` : '';
+};
+const table = t => t ? `<div class="tbl"><table><thead><tr>${t.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+  <tbody>${t.rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+// ○×の早見表(用途地域など)。cells は '○' / '×' / '△数字'
+const mxCell = c => c === '○' ? '<td class="mx-o">○</td>' : c === '×' ? '<td class="mx-x">×</td>'
+  : `<td class="mx-t">△<small>${esc(c.slice(1))}</small></td>`;
+const matrix = m => {
+  if (!m) return '';
+  const gOf = []; m.groups.forEach(([n, , cls]) => { for (let i = 0; i < n; i++) gOf.push(cls); });
+  return `<h2>どこに何が建てられる?</h2>
+  <p class="muted"><span class="mx-o mx-key">○</span>建てられる <span class="mx-x mx-key">×</span>建てられない <span class="mx-t mx-key">△</span>条件つき(数字は床面積の上限㎡)。表は横にずらせます</p>
+  <div class="mx-wrap"><table class="mx"><thead>
+    <tr><th class="mx-corner" rowspan="2">建物</th>${m.groups.map(([n, name, cls]) => `<th colspan="${n}" class="mx-g ${cls}">${esc(name)}</th>`).join('')}</tr>
+    <tr>${m.cols.map((c, i) => `<th class="mx-c ${gOf[i]}">${esc(c)}</th>`).join('')}</tr>
+  </thead><tbody>${m.rows.map(r => `<tr><th>${esc(r.label)}</th>${r.cells.map(mxCell).join('')}</tr>`).join('')}</tbody></table></div>
+  ${m.notes && m.notes.length ? `<ul class="mx-notes">${m.notes.map(n => `<li>${rich(n)}</li>`).join('')}</ul>` : ''}`;
+};
+// 柴犬が吹き出しで話す。kind: 'say'(説明) / 'think'(悩む)
+// genba(現場・ヘルメット) / joy(喜ぶ)
+const SHIBA = { say: 'assets/shiba.webp', think: 'assets/shiba-think.webp', genba: 'assets/shiba-genba.webp', joy: 'assets/shiba-yorokobi.webp' };
+const shiba = (kind, inner, cls = '') => `<div class="shiba-say ${cls}">
+  <img class="shiba" src="${SHIBA[kind]}" alt="" width="84" height="110">
+  <div class="bubble">${inner}</div></div>`;
+const chui = text => text ? `<div class="chui"><p class="chui-h"><img src="${SHIBA.think}" alt="" width="34" height="44">まちがえやすいポイント</p><p>${rich(text)}</p></div>` : '';
+const fyi = (lines, genba = false) => {
+  const xs = [].concat(lines || []);
+  const head = genba ? `<img class="fyi-shiba" src="${SHIBA.genba}" alt="" width="34" height="44">` : '💬';
+  return xs.length ? `<div class="fyi"><p class="fyi-h">${head} 現場ではこう言う・実務メモ <span>FYI</span></p>
+    <ul>${xs.map(x => `<li>${rich(x)}</li>`).join('')}</ul>
+    <p class="fyi-note">言い方や運用は、職場や地域によって違うことがあります。</p></div>` : '';
+};
+// 強調: **大事** → 太字、==ちがい== → マーカー(文字を安全にしてから置きかえる)
+const rich = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/==(.+?)==/g, '<mark class="diff">$1</mark>');
+// 一般(法律)と川崎市を並べて比べる
+const hikaku = rows => rows && rows.length ? `<h2>一般と川崎市のちがい</h2><div class="hikaku">${rows.map(r => `
+  <div class="hk-row"><p class="hk-pt">${esc(r.point)}</p>
+    <div class="hk-pair"><div class="hk-ippan"><span class="hk-lbl">一般(法律)</span>${rich(r.ippan)}</div>
+    <div class="hk-kawa"><span class="hk-lbl">🏙️ 川崎市</span>${rich(r.kawasaki)}</div></div></div>`).join('')}</div>
+  <p class="fyi-note"><mark class="diff">色の帯</mark> は、一般とちがうところです。</p>` : '';
+// 出どころ(公式ページへのリンク)
+const sources = xs => xs && xs.length ? `<div class="src"><p class="src-h">📎 出どころ(公式ページ)</p><ul>${xs.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)} ↗</a></li>`).join('')}</ul><p class="fyi-note">開くには電波が必要です。</p></div>` : '';
+const basisLine = b => b ? `<p class="basis">根拠: ${esc([].concat(b).join(' / '))}</p>` : '';
+
+function parseHash() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = h.split('?');
+  const parts = path.split('/').filter(Boolean);
+  return { parts, params: new URLSearchParams(qs || '') };
+}
+
+// ---------- 画面 ----------
+function viewHome() {
+  const now = Date.now();
+  const today = todaySet(D.questions, now).length;
+  const learned = D.questions.filter(q => st.q[q.id] && st.q[q.id].box >= 3).length;
+  const pct = D.questions.length ? Math.round(learned / D.questions.length * 100) : 0;
+  const h = new Date().getHours();
+  const hello = h < 11 ? 'おはよう!' : h < 17 ? 'こんにちは!' : 'おつかれさま!';
+  const msg = today ? `今日は${today}問いってみよう。1問30秒で大丈夫だワン` : '今日の問題はぜんぶ終わったワン。まとめを読んでみる?';
+  return `
+    ${shiba('say', `<p class="tatoe-h">${hello}</p><p>${msg}</p>`, 'home-say')}
+    <h1>きょうの学習</h1>
+    <div class="card">
+      <div class="stat">
+        <div><b>${today}</b><span class="muted">今日の問題</span></div>
+        <div><b>${learned}</b><span class="muted">身についた</span></div>
+        <div><b>${D.questions.length}</b><span class="muted">全部の問題</span></div>
+      </div>
+      <div class="progress" aria-label="身についた割合 ${pct}%"><span style="width:${pct}%"></span></div>
+    </div>
+    <a class="btn wide" href="#/quiz">今日の問題をはじめる ▶</a>
+    <div class="quick">
+      <a href="#/practice"><span>🎯</span>解き方をえらぶ</a>
+      <a href="#/numbers"><span>🔢</span>数字まとめ</a>
+      <a href="#/kiroku"><span>💾</span>記録を守る</a>
+    </div>
+    ${needBackup() ? `<p class="kiroku-nudge"><a href="#/kiroku">💾 しばらく記録を書き出していません。コピーしておくと安心です</a></p>` : ''}
+    <h2>分野からえらぶ</h2>
+    <ul class="fields">${D.fields.map(f => {
+      const n = D.topics.filter(t => t.field === f.id).length;
+      return `
+      <li><a href="#/topics?f=${f.id}" style="--fc:${esc(f.color)}"><span class="ico">${esc(f.icon)}</span>
+        <span><b>${esc(f.name)}</b><small>${esc(f.desc)}</small></span>
+        <span class="cnt">${n ? n + 'テーマ' : '準備中'}</span></a></li>`;
+    }).join('')}
+    </ul>
+    <h2>場面からえらぶ</h2>
+    <div class="chips">${D.scenes.map(s => `<a class="chip" href="#/topics?s=${s.id}">${esc(s.name)}</a>`).join('')}</div>`;
+}
+
+function viewTopics(params) {
+  const f = params.get('f'), s = params.get('s');
+  let list = D.topics;
+  if (f) list = list.filter(t => t.field === f);
+  if (s) list = list.filter(t => (t.scenes || []).includes(s));
+  const chips = D.scenes.map(x =>
+    `<a class="chip" aria-pressed="${x.id === s}" href="#/topics?${f ? 'f=' + f + '&' : ''}${x.id === s ? '' : 's=' + x.id}">${esc(x.name)}</a>`).join('');
+  const groups = D.fields.filter(x => !f || x.id === f).map(x => {
+    const ts = list.filter(t => t.field === x.id);
+    if (!ts.length) return '';
+    return `<h2 class="fh" style="--fc:${esc(x.color)}">${esc(x.icon)} ${esc(x.name)}</h2><ul class="list">${ts.map(t => `
+      <li><a href="#/topic/${t.id}">${esc(t.title)}${hindo(t)}${draft(t)}<small>${esc((t.aliases || []).join('・'))}</small></a></li>`).join('')}</ul>`;
+  }).join('');
+  return `<h1>まとめ</h1><div class="chips">${chips}</div>${groups || '<p class="muted">この条件のまとめはまだありません。</p>'}`;
+}
+
+function viewTopic(id) {
+  const t = topic(id);
+  if (!t) return '<p>見つかりませんでした。</p>';
+  const qs = D.questions.filter(q => q.topic === t.id);
+  const terms = (t.terms || []).map(term).filter(Boolean);
+  // 川崎市のテーマ: 国のまとめ(ref)へ戻るリンク / 国のまとめ: 川崎市のテーマへのリンク
+  const base = t.ref ? topic(t.ref) : null;
+  const local = D.topics.filter(x => x.ref === t.id);
+  return `
+    <p class="muted">${esc(field(t.field)?.name)}</p>
+    <h1>${esc(t.title)}${hindo(t)}${draft(t)}</h1>
+    ${base ? `<p class="k-base">国の決まりのまとめ: <a href="#/topic/${base.id}">${esc(base.title)}</a></p>` : ''}
+    ${t.field === 'fk' ? shiba('genba', '<p>川崎市の決まりだワン。<mark class="diff">黄色い帯</mark>が、一般とちがうところだよ</p>', 'mini') : ''}
+    <div class="card"><ul>${t.summary.map(line => `<li>${rich(line)}</li>`).join('')}</ul>${basisLine(t.basis)}${t.checked ? `<p class="basis">原文で確認: ${esc(t.checked)}</p>` : ''}</div>
+    ${matrix(t.matrix || (t.matrixRef && topic(t.matrixRef) || {}).matrix)}
+    ${t.matrixRef ? `<p class="fyi-note">この表は「<a href="#/topic/${esc(t.matrixRef)}">${esc(topic(t.matrixRef)?.title)}</a>」と同じものです。</p>` : ''}
+    ${hikaku(t.hikaku)}
+    ${local.length ? `<div class="k-local"><p class="k-local-h">🏙️ 川崎市ではこうなる</p><ul>${local.map(x => `<li><a href="#/topic/${x.id}">${esc(x.title)}</a></li>`).join('')}</ul></div>` : ''}
+    ${chui(t.chui)}
+    ${t.tatoe ? shiba('say', `<p class="tatoe-h">たとえるなら…</p><p>${esc(t.tatoe)}</p>`, 'tatoe') + `<p class="fyi-note tatoe-note">イメージをつかむためのたとえです。正確な決まりは上のまとめを見てください。</p>` : ''}
+    ${(t.figs || []).map(figure).join('')}
+    ${table(t.table)}
+    ${fyi(t.fyi, t.field === 'fk')}
+    ${sources(t.links)}
+    ${terms.length ? `<h2>関係する言葉</h2><div class="chips">${terms.map(x => `<a class="chip" href="#/term/${x.id}">${esc(x.word)}</a>`).join('')}</div>` : ''}
+    ${qs.length ? `<a class="btn wide" href="#/quiz?t=${t.id}">このテーマの問題を解く(${qs.length}問)</a>` : ''}`;
+}
+
+function viewTerms() {
+  const list = D.terms.slice().sort((a, b) => a.reading.localeCompare(b.reading, 'ja'));
+  return `<h1>用語集</h1><p class="muted">${list.length}語・押すとくわしい説明へ</p><ul class="terms">${list.map(x => `
+    <li><a href="#/term/${x.id}">
+      <span class="t-word">${esc(x.word)}</span><span class="t-read">${esc(x.reading)}</span>${draft(x)}
+      <span class="t-mean">${esc(x.meaning)}</span></a></li>`).join('')}</ul>`;
+}
+
+function viewTerm(id) {
+  const x = term(id);
+  if (!x) return '<p>見つかりませんでした。</p>';
+  const ts = D.topics.filter(t => (t.terms || []).includes(x.id));
+  return `
+    <p class="muted">用語集</p>
+    <h1 class="term-h">${esc(x.word)}<span class="t-read">${esc(x.reading)}</span>${draft(x)}</h1>
+    <div class="card mean"><p class="lbl">📖 意味</p><p>${esc(x.meaning)}</p>${basisLine(x.basis)}</div>
+    ${fyi(x.fyi)}
+    ${ts.length ? `<h2>くわしいまとめ</h2><ul class="list">${ts.map(t => `<li><a href="#/topic/${t.id}">${esc(t.title)}</a></li>`).join('')}</ul>` : ''}`;
+}
+
+function search(q) {
+  const k = norm(q).trim();
+  if (!k) return { topics: [], terms: [], questions: [] };
+  const hit = (...xs) => xs.some(x => norm([].concat(x ?? []).join(' ')).includes(k));
+  return {
+    topics: D.topics.filter(t => hit(t.title, t.aliases, t.summary, t.basis, t.fyi)),
+    terms: D.terms.filter(x => hit(x.word, x.reading, x.meaning, x.basis, x.fyi)),
+    questions: D.questions.filter(x => hit(x.text, x.explain, x.basis)),
+  };
+}
+
+function viewSearch(params) {
+  const q = params.get('q') || '';
+  const r = search(q);
+  const n = r.topics.length + r.terms.length + r.questions.length;
+  return `
+    <h1>さがす</h1>
+    <form id="sform"><input type="search" name="q" value="${esc(q)}" placeholder="例: 42条、セットバック、開発許可" autocomplete="off"></form>
+    ${q ? (n ? `<p class="muted">${n}件</p>` : shiba('think', `<p>「${esc(q)}」は見つからなかったワン…。別の言葉や、条文の番号でさがしてみて。</p>`)) : '<p class="muted">条文の番号や言葉で探せます。</p>'}
+    ${r.terms.length ? `<h2>用語</h2><ul class="terms">${r.terms.map(x => `<li><a href="#/term/${x.id}"><span class="t-word">${esc(x.word)}</span><span class="t-read">${esc(x.reading)}</span><span class="t-mean">${esc(x.meaning)}</span></a></li>`).join('')}</ul>` : ''}
+    ${r.topics.length ? `<h2>まとめ</h2><ul class="list">${r.topics.map(t => `<li><a href="#/topic/${t.id}">${esc(t.title)}</a></li>`).join('')}</ul>` : ''}
+    ${r.questions.length ? `<h2>問題</h2><ul class="list">${r.questions.map(x => `<li><a href="#/topic/${x.topic}">${esc(x.text)}</a></li>`).join('')}</ul>` : ''}`;
+}
+
+// ---------- 解き方をえらぶ ----------
+function viewPractice() {
+  const now = Date.now();
+  const today = todaySet(D.questions, now).length;
+  const weak = weakPool().length, freq = freqPool().length;
+  const row = (href, ico, name, sub, n, cls = '') => `
+    <li><a class="${cls}" href="${href}"${n === 0 ? ' aria-disabled="true"' : ''}><span class="ico">${ico}</span>
+      <span><b>${name}</b><small>${sub}</small></span><span class="cnt">${n}問</span></a></li>`;
+  return `
+    <h1>解き方をえらぶ</h1>
+    <p class="muted">どれも1回10問まで。答えた結果は、復習の記録に入ります。</p>
+    <ul class="fields modes">
+      ${row('#/quiz', '📅', '今日のおまかせ', '復習の時期が来た問題と、新しい問題', today)}
+      ${row('#/quiz?m=freq', '🔥', '頻出だけ', '🔥毎年出る・⭐よく出るテーマの問題', freq)}
+      ${row('#/quiz?m=weak', '😣', 'まちがえた問題', 'まちがえたことがあって、まだ身についていない問題', weak)}
+    </ul>
+    ${weak ? '' : shiba('think', '<p>まちがえた問題は、まだないワン。たくさん解くと、ここにたまっていくよ</p>', 'mini')}
+    <h2>分野をえらんで解く</h2>
+    <ul class="fields">${D.fields.map(f => {
+      const n = fieldPool(f.id).length;
+      return `<li><a href="#/quiz?f=${f.id}" style="--fc:${esc(f.color)}"><span class="ico">${esc(f.icon)}</span>
+        <span><b>${esc(f.name)}</b></span><span class="cnt">${n}問</span></a></li>`;
+    }).join('')}</ul>`;
+}
+
+// ---------- 数字まとめ ----------
+let hideNums = false;
+function viewNumbers(params) {
+  const f = params.get('f');
+  const groups = (D.numbers || []).filter(g => !f || g.field === f);
+  const chips = [`<a class="chip" aria-pressed="${!f}" href="#/numbers">すべて</a>`]
+    .concat((D.numbers || []).map(g => { const x = field(g.field); return `<a class="chip" aria-pressed="${g.field === f}" href="#/numbers?f=${g.field}">${esc(x?.icon)} ${esc(x?.name.replace(/\(.*\)/, ''))}</a>`; })).join('');
+  return `
+    <h1>数字まとめ</h1>
+    <p class="muted">試験と実務によく出る数字。電車でながめる用。</p>
+    <div class="chips">${chips}</div>
+    <label class="hide-sw"><input type="checkbox" id="hideNums" ${hideNums ? 'checked' : ''}> 数字をかくす(押すと見える)</label>
+    ${groups.map(g => { const x = field(g.field); return `
+      <h2 class="fh" style="--fc:${esc(x?.color)}">${esc(x?.icon)} ${esc(x?.name)}</h2>
+      <ul class="nums ${hideNums ? 'hidden' : ''}">${g.items.map(it => { const t = topic(it.topic); return `
+        <li><button type="button" class="num-row"><span class="n-label">${esc(it.label)}</span><span class="n-val">${esc(it.value)}</span></button>
+          ${t ? `<a class="n-link" href="#/topic/${t.id}">${esc(t.title)}${t.checked ? '' : ' ・未確認'}</a>` : ''}</li>`; }).join('')}</ul>`; }).join('')}`;
+}
+function bindNumbers() {
+  const sw = $('#hideNums');
+  if (sw) sw.addEventListener('change', () => { hideNums = sw.checked; document.querySelectorAll('.nums').forEach(u => u.classList.toggle('hidden', hideNums)); document.querySelectorAll('.num-row').forEach(b => b.classList.remove('show')); });
+  document.querySelectorAll('.num-row').forEach(b => b.addEventListener('click', () => b.classList.toggle('show')));
+}
+
+// ---------- 一問一答 ----------
+function startSession(params) {
+  const t = params.get('t'), f = params.get('f'), m = params.get('m');
+  let list, label = '';
+  if (t) { list = D.questions.filter(q => q.topic === t); }
+  else if (f) { list = pickSet(fieldPool(f)); label = field(f)?.name || ''; }
+  else if (m === 'freq') { list = pickSet(freqPool()); label = '頻出だけ'; }
+  else if (m === 'weak') { list = weakPool().slice(0, DAILY); label = 'まちがえた問題'; }
+  else { list = todaySet(D.questions); }
+  session = { key: location.hash, list, i: 0, ok: 0, answered: null, label };
+}
+
+function viewQuiz(params) {
+  if (!session || session.key !== location.hash) startSession(params);
+  const s = session;
+  if (!s.list.length) return `<h1>一問一答</h1><div class="card"><p>${s.label ? `「${esc(s.label)}」の問題はいまありません。` : '今日の問題は終わりました。おつかれさまでした。'}</p></div>
+    <a class="btn wide" href="#/practice">ほかの解き方をえらぶ</a>`;
+  if (s.i >= s.list.length) {
+    const all = s.ok === s.list.length;
+    return `<h1>${all ? '全問正解! 🎊' : 'おつかれさまでした 🍵'}</h1>
+      ${all ? shiba('joy', '<p>ぜんぶ正解だワン! すごい!</p>', 'joy') : ''}<div class="card"><p>${s.list.length}問中 ${s.ok}問 正解でした。</p><p class="muted">間違えた問題は、また近いうちに出ます。</p></div>
+      <a class="btn wide" href="#/practice">続けて解く</a>
+      <p class="center"><a href="#/">ホームへ</a></p>`;
+  }
+  const q = s.list[s.i];
+  const t = topic(q.topic);
+  let res = '';
+  if (s.answered !== null) {
+    const good = s.answered === q.answer;
+    res = (good ? shiba('say', '<p>その調子!正解だワン</p>', 'mini')
+                : shiba('think', '<p>ここ、まちがえやすいところだワン。解説をいっしょに見よう</p>', 'mini')) + `
+    <div class="result ${good ? 'ok' : 'ng'}">
+      <p class="mark">${good ? '正解' : '不正解'} — 答えは ${q.answer ? '○' : '×'}</p>
+      <p>${esc(q.explain)}</p>${q.fig ? figure(q.fig) : ''}${basisLine(q.basis)}
+      ${t ? `<p><a href="#/topic/${t.id}">まとめ「${esc(t.title)}」を読む</a></p>` : ''}
+    </div>
+    <p><button class="btn wide" id="next">次へ</button></p>`;
+  }
+  return `
+    <div class="q-bar"><span style="width:${Math.round(s.i / s.list.length * 100)}%"></span></div>
+    <p class="muted">${s.label ? `<span class="mode-l">${esc(s.label)}</span> ` : ''}${s.i + 1} / ${s.list.length}${t ? '・' + esc(t.title) : ''}${hindo(t)}${draft(q)}</p>
+    <div class="card q-text">${esc(q.text)}</div>
+    ${s.answered === null ? `<div class="answer"><button data-a="1" aria-label="まる">○</button><button data-a="0" aria-label="ばつ">×</button></div>` : res}`;
+}
+
+function bindQuiz() {
+  document.querySelectorAll('.answer button').forEach(b => b.addEventListener('click', () => {
+    const q = session.list[session.i];
+    session.answered = b.dataset.a === '1';
+    if (session.answered === q.answer) session.ok++;
+    record(q.id, session.answered === q.answer);
+    render();
+  }));
+  const n = $('#next');
+  if (n) n.addEventListener('click', () => { session.i++; session.answered = null; render(); window.scrollTo(0, 0); });
+}
+
+// ---------- 記録を守る ----------
+// 10問以上解いていて、2週間以上書き出していなければ、ホームで知らせる
+const needBackup = () => Object.keys(st.q).length >= 10 && (!st.backupAt || Date.now() - st.backupAt > 14 * DAY);
+function viewKiroku() {
+  const n = Object.keys(st.q).length;
+  const last = st.backupAt ? new Date(st.backupAt).toLocaleDateString('ja-JP') : 'まだ';
+  return `
+    <h1>💾 記録を守る</h1>
+    <p>学習の記録は、<strong>このスマホのこのブラウザの中だけ</strong>に入っています。ブラウザのデータを消したり、機種を変えたりすると消えます。</p>
+    <div class="card">
+      <h2>① 書き出す(控えをとる)</h2>
+      <p class="muted">いまの記録: ${n}問ぶん / 前に書き出した日: ${esc(last)}</p>
+      <button class="btn wide" id="kcopy" type="button">記録のコードをコピーする</button>
+      <textarea id="kout" class="kcode" readonly rows="3" aria-label="記録のコード" hidden></textarea>
+      <p class="muted" id="kmsg1" aria-live="polite"></p>
+      <p class="fyi-note">コピーしたら、メモ帳や自分あてのメッセージに貼っておいてください。</p>
+    </div>
+    <div class="card">
+      <h2>② 読み込む(戻す)</h2>
+      <textarea id="kin" class="kcode" rows="3" placeholder="TK1: ではじまるコードを貼る" aria-label="読み込むコード"></textarea>
+      <button class="btn wide" id="kload" type="button">読み込む</button>
+      <p class="muted" id="kmsg2" aria-live="polite"></p>
+      <p class="fyi-note">いまの記録は消しません。同じ問題は、たくさん解いている方を残します。</p>
+    </div>
+    <div class="card">
+      <h2>③ 消えにくくする</h2>
+      <p>iPhone の Safari は、<strong>しばらく開かないとデータを消す</strong>ことがあります。共有ボタン →「<strong>ホーム画面に追加</strong>」から開くと、消えにくくなります。</p>
+      <p class="muted" id="kpersist"></p>
+    </div>`;
+}
+function bindKiroku() {
+  const out = $('#kout'), m1 = $('#kmsg1');
+  $('#kcopy').addEventListener('click', () => {
+    const code = exportCode();
+    out.value = code; out.hidden = false;
+    const done = () => { st.backupAt = Date.now(); save(); };
+    const fallback = () => { out.focus(); out.select(); m1.textContent = 'コードを選びました。長押しでコピーしてください。'; done(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(() => { m1.textContent = 'コピーしました。'; done(); }, fallback);
+    } else fallback();
+  });
+  $('#kload').addEventListener('click', () => {
+    const o = parseCode($('#kin').value);
+    if (!o) { $('#kmsg2').textContent = 'コードが読めませんでした。TK1: から最後まで貼ってください。'; return; }
+    const n = mergeRecords(o.q);
+    $('#kmsg2').textContent = `${n}問ぶんの記録を戻しました。`;
+  });
+  const p = $('#kpersist');
+  if (navigator.storage && navigator.storage.persisted) {
+    navigator.storage.persisted().then(ok => { p.textContent = ok ? 'このブラウザでは、記録を消さないよう設定できています。' : ''; }).catch(() => {});
+  }
+}
+// ブラウザに「この記録は消さないで」と頼む(聞いてもらえないこともある)
+function askPersist() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+}
+
+// ---------- 切り替え ----------
+function render() {
+  const { parts, params } = parseHash();
+  const tab = parts[0] === 'topic' ? 'topics' : parts[0] === 'term' ? 'terms' : parts[0] === 'practice' ? 'quiz' : (parts[0] === 'numbers' || parts[0] === 'kiroku') ? 'home' : (parts[0] || 'home');
+  let html;
+  switch (parts[0]) {
+    case 'quiz': html = viewQuiz(params); break;
+    case 'practice': html = viewPractice(); break;
+    case 'numbers': html = viewNumbers(params); break;
+    case 'topics': html = viewTopics(params); break;
+    case 'topic': html = viewTopic(parts[1]); break;
+    case 'terms': html = viewTerms(); break;
+    case 'term': html = viewTerm(parts[1]); break;
+    case 'search': html = viewSearch(params); break;
+    case 'kiroku': html = viewKiroku(); break;
+    default: html = viewHome();
+  }
+  $('#view').innerHTML = html;
+  document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
+  if (parts[0] === 'quiz') bindQuiz();
+  if (parts[0] === 'numbers') bindNumbers();
+  if (parts[0] === 'kiroku') bindKiroku();
+  const f = $('#sform');
+  if (f) f.addEventListener('submit', e => {
+    e.preventDefault();
+    location.hash = '#/search?q=' + encodeURIComponent(f.q.value);
+  });
+}
+
+// データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
+const DATA_V = 17;
+async function init() {
+  load();
+  try {
+    const [t, terms, questions, numbers] = await Promise.all(
+      ['data/topics.json', 'data/terms.json', 'data/questions.json', 'data/numbers.json'].map(u => fetch(u + '?v=' + DATA_V, { cache: 'no-cache' }).then(r => r.json())));
+    D = { fields: t.fields, scenes: t.scenes, topics: t.topics, terms, questions, numbers };
+  } catch (e) {
+    $('#view').innerHTML = '<p>データを読み込めませんでした。電波のよいところで一度開いてください。</p>';
+    return;
+  }
+  window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/quiz')) session = null; render(); });
+  render();
+  askPersist();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+init();

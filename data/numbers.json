@@ -1,0 +1,472 @@
+[
+  {
+    "field": "f1",
+    "items": [
+      {
+        "label": "開発許可がいる広さ(市街化区域)",
+        "value": "1,000㎡以上",
+        "topic": "t-kaihatsu"
+      },
+      {
+        "label": "開発許可がいる広さ(三大都市圏の一部など)",
+        "value": "500㎡以上",
+        "topic": "t-kaihatsu"
+      },
+      {
+        "label": "建築基準法の道路の幅",
+        "value": "4m以上(指定区域は6m)",
+        "topic": "t-douro42"
+      },
+      {
+        "label": "接道義務(道路に接する長さ)",
+        "value": "2m以上",
+        "topic": "t-setsudo"
+      },
+      {
+        "label": "2項道路のセットバック",
+        "value": "中心線から2m",
+        "topic": "t-douro42"
+      },
+      {
+        "label": "用途地域の数",
+        "value": "13種類",
+        "topic": "t-youto-tatemono"
+      },
+      {
+        "label": "絶対高さ制限(低層住居専用・田園住居)",
+        "value": "10mか12m",
+        "topic": "t-takasa"
+      },
+      {
+        "label": "建築確認がいらない増築(防火・準防火の外)",
+        "value": "10㎡以内",
+        "topic": "t-kakunin"
+      },
+      {
+        "label": "用途変更で建築確認がいる特殊建築物",
+        "value": "200㎡超",
+        "topic": "t-kakunin"
+      },
+      {
+        "label": "地区計画の届出",
+        "value": "着手の30日前まで",
+        "topic": "t-chikukeikaku"
+      },
+      {
+        "label": "盛土で許可がいる崖の高さ",
+        "value": "1m超",
+        "topic": "t-morido"
+      },
+      {
+        "label": "切土で許可がいる崖の高さ",
+        "value": "2m超",
+        "topic": "t-morido"
+      },
+      {
+        "label": "盛土・切土で許可がいる面積",
+        "value": "500㎡超",
+        "topic": "t-morido"
+      },
+      {
+        "label": "国土法の事後届出(市街化区域)",
+        "value": "2,000㎡以上",
+        "topic": "t-kokudohou"
+      },
+      {
+        "label": "国土法の事後届出(ほかの都市計画区域)",
+        "value": "5,000㎡以上",
+        "topic": "t-kokudohou"
+      },
+      {
+        "label": "国土法の事後届出(都市計画区域の外)",
+        "value": "10,000㎡以上",
+        "topic": "t-kokudohou"
+      },
+      {
+        "label": "国土法の事後届出の期限",
+        "value": "契約から2週間以内",
+        "topic": "t-kokudohou"
+      }
+    ]
+  },
+  {
+    "field": "f4",
+    "items": [
+      {
+        "label": "取得時効(ふつう)",
+        "value": "20年",
+        "topic": "t-jikou"
+      },
+      {
+        "label": "取得時効(はじめから信じて落ち度なし)",
+        "value": "10年",
+        "topic": "t-jikou"
+      },
+      {
+        "label": "建物と境界線のあいだ",
+        "value": "50cm以上",
+        "topic": "t-sourin"
+      },
+      {
+        "label": "共有地を過半数で貸せる期間",
+        "value": "土地5年・建物3年まで",
+        "topic": "t-kyouyuu"
+      },
+      {
+        "label": "ふつうの借地権の期間",
+        "value": "30年以上",
+        "topic": "t-shakuchi"
+      },
+      {
+        "label": "一般定期借地権",
+        "value": "50年以上",
+        "topic": "t-shakuchi"
+      },
+      {
+        "label": "事業用定期借地権",
+        "value": "10年以上50年未満",
+        "topic": "t-shakuchi"
+      },
+      {
+        "label": "借家で期間の定めがないとみなされる",
+        "value": "1年未満",
+        "topic": "t-shakuya"
+      },
+      {
+        "label": "借家の更新をことわる通知",
+        "value": "1年前〜6か月前",
+        "topic": "t-shakuya"
+      },
+      {
+        "label": "契約不適合の通知",
+        "value": "知った時から1年以内",
+        "topic": "t-futekigou"
+      },
+      {
+        "label": "相続登記の期限",
+        "value": "知った日から3年以内",
+        "topic": "t-souzoku"
+      },
+      {
+        "label": "相続登記をしないときの過料",
+        "value": "10万円以下",
+        "topic": "t-souzoku"
+      },
+      {
+        "label": "法定相続分(配偶者と子)",
+        "value": "2分の1ずつ",
+        "topic": "t-souzoku"
+      },
+      {
+        "label": "法定相続分(配偶者と親)",
+        "value": "3分の2と3分の1",
+        "topic": "t-souzoku"
+      },
+      {
+        "label": "法定相続分(配偶者と兄弟姉妹)",
+        "value": "4分の3と4分の1",
+        "topic": "t-souzoku"
+      }
+    ]
+  },
+  {
+    "field": "f5",
+    "items": [
+      {
+        "label": "免許の有効期間",
+        "value": "5年",
+        "topic": "t-gyo-menkyo"
+      },
+      {
+        "label": "免許の更新の申請",
+        "value": "90日前〜30日前",
+        "topic": "t-gyo-menkyo"
+      },
+      {
+        "label": "専任の宅建士",
+        "value": "5人に1人以上",
+        "topic": "t-gyo-takkenshi"
+      },
+      {
+        "label": "宅建士証の有効期間",
+        "value": "5年",
+        "topic": "t-gyo-takkenshi"
+      },
+      {
+        "label": "営業保証金(本店/支店ごと)",
+        "value": "1,000万円/500万円",
+        "topic": "t-gyo-hosyou"
+      },
+      {
+        "label": "保証協会の分担金(本店/支店ごと)",
+        "value": "60万円/30万円",
+        "topic": "t-gyo-hosyou"
+      },
+      {
+        "label": "専任・専属専任の有効期間",
+        "value": "3か月まで",
+        "topic": "t-gyo-baikai"
+      },
+      {
+        "label": "報告(専任/専属専任)",
+        "value": "2週間に1回/1週間に1回",
+        "topic": "t-gyo-baikai"
+      },
+      {
+        "label": "レインズ登録(専任/専属専任)",
+        "value": "7日以内/5日以内",
+        "topic": "t-gyo-baikai"
+      },
+      {
+        "label": "クーリングオフ",
+        "value": "告げられてから8日以内",
+        "topic": "t-gyo-8shu"
+      },
+      {
+        "label": "手付の上限",
+        "value": "代金の10分の2",
+        "topic": "t-gyo-8shu"
+      },
+      {
+        "label": "損害賠償の予定+違約金",
+        "value": "代金の10分の2",
+        "topic": "t-gyo-8shu"
+      },
+      {
+        "label": "契約不適合の通知期間の特約",
+        "value": "引渡しから2年以上",
+        "topic": "t-gyo-8shu"
+      },
+      {
+        "label": "手付金等の保全(未完成)",
+        "value": "5%か1,000万円超",
+        "topic": "t-gyo-8shu"
+      },
+      {
+        "label": "手付金等の保全(完成)",
+        "value": "10%か1,000万円超",
+        "topic": "t-gyo-8shu"
+      },
+      {
+        "label": "報酬(売買の媒介・400万円超)",
+        "value": "3%+6万円(+税)",
+        "topic": "t-gyo-houshu"
+      },
+      {
+        "label": "報酬(貸借の媒介・合計)",
+        "value": "借賃1か月分(+税)",
+        "topic": "t-gyo-houshu"
+      },
+      {
+        "label": "800万円以下の物件の特例",
+        "value": "30万円(+税)まで",
+        "topic": "t-gyo-houshu"
+      },
+      {
+        "label": "新築住宅の売主の責任の期間",
+        "value": "引渡しから10年",
+        "topic": "t-gyo-kashi"
+      },
+      {
+        "label": "瑕疵担保の届出",
+        "value": "基準日(3/31)から3週間以内",
+        "topic": "t-gyo-kashi"
+      }
+    ]
+  },
+  {
+    "field": "f6",
+    "items": [
+      {
+        "label": "不動産取得税の税率",
+        "value": "4%(土地・住宅は3%)",
+        "topic": "t-zei-shutoku"
+      },
+      {
+        "label": "不動産取得税の免税点(土地)",
+        "value": "16万円未満(2026年4月から。前は10万円)",
+        "topic": "t-zei-shutoku"
+      },
+      {
+        "label": "不動産取得税の免税点(建物の建築)",
+        "value": "1戸66万円未満(2026年4月から。前は23万円)",
+        "topic": "t-zei-shutoku"
+      },
+      {
+        "label": "不動産取得税の免税点(建物の売買など)",
+        "value": "1戸34万円未満(2026年4月から。前は12万円)",
+        "topic": "t-zei-shutoku"
+      },
+      {
+        "label": "固定資産税の標準税率",
+        "value": "1.4%",
+        "topic": "t-zei-kotei"
+      },
+      {
+        "label": "住宅用地の特例(200㎡以下)",
+        "value": "6分の1",
+        "topic": "t-zei-kotei"
+      },
+      {
+        "label": "住宅用地の特例(200㎡超の部分)",
+        "value": "3分の1",
+        "topic": "t-zei-kotei"
+      },
+      {
+        "label": "固定資産税の持ち主の基準日",
+        "value": "1月1日",
+        "topic": "t-zei-kotei"
+      },
+      {
+        "label": "地価公示の基準日",
+        "value": "1月1日(3月ごろ公表)",
+        "topic": "t-chika"
+      },
+      {
+        "label": "基準地価の基準日",
+        "value": "7月1日(9月ごろ公表)",
+        "topic": "t-kakaku-shurui"
+      },
+      {
+        "label": "相続税路線価の水準",
+        "value": "公示価格の8割くらい",
+        "topic": "t-kakaku-shurui"
+      },
+      {
+        "label": "固定資産税評価額(土地)の水準",
+        "value": "公示価格の7割くらい",
+        "topic": "t-kakaku-shurui"
+      },
+      {
+        "label": "固定資産税の評価替え",
+        "value": "3年に1回",
+        "topic": "t-kakaku-shurui"
+      },
+      {
+        "label": "広告の徒歩の時間",
+        "value": "80mで1分(切り上げ)",
+        "topic": "t-keihyo"
+      },
+      {
+        "label": "「新築」と書ける建物",
+        "value": "建てて1年未満・未入居",
+        "topic": "t-keihyo"
+      }
+    ]
+  },
+  {
+    "field": "f2",
+    "items": [
+      {
+        "label": "道路法の道路の種類",
+        "value": "4種類",
+        "topic": "t-douro-shurui"
+      },
+      {
+        "label": "登記事項証明書を請求できる人",
+        "value": "だれでも(手数料がいる)",
+        "topic": "t-touki"
+      },
+      {
+        "label": "公共事業の用地を売ったときの特別控除",
+        "value": "5,000万円",
+        "topic": "t-youchi"
+      }
+    ]
+  },
+  {
+    "field": "f3",
+    "items": [
+      {
+        "label": "街区公園の広さの標準",
+        "value": "0.25ha",
+        "topic": "t-kouen-shurui"
+      },
+      {
+        "label": "近隣公園の広さの標準",
+        "value": "2ha",
+        "topic": "t-kouen-shurui"
+      },
+      {
+        "label": "地区公園の広さの標準",
+        "value": "4ha",
+        "topic": "t-kouen-shurui"
+      },
+      {
+        "label": "住民1人当たりの公園の面積",
+        "value": "10㎡以上(市街地5㎡)",
+        "topic": "t-kouen-shurui"
+      },
+      {
+        "label": "公園の建ぺい率(原則)",
+        "value": "2%",
+        "topic": "t-kouen-rule"
+      },
+      {
+        "label": "設置許可の期間(原則)",
+        "value": "1回10年まで",
+        "topic": "t-kouen-rule"
+      },
+      {
+        "label": "Park-PFI の認定の期間",
+        "value": "最長20年",
+        "topic": "t-parkpfi"
+      },
+      {
+        "label": "Park-PFI の建ぺい率の上乗せ",
+        "value": "+10%",
+        "topic": "t-parkpfi"
+      }
+    ]
+  },
+  {
+    "field": "f7",
+    "items": [
+      {
+        "label": "随意契約の上限・工事(市町村)",
+        "value": "200万円",
+        "topic": "t-zuii"
+      },
+      {
+        "label": "随意契約の上限・工事(都道府県・指定都市)",
+        "value": "400万円",
+        "topic": "t-zuii"
+      },
+      {
+        "label": "随意契約の上限・財産の買入れ(市町村)",
+        "value": "150万円",
+        "topic": "t-zuii"
+      },
+      {
+        "label": "随意契約の上限・委託など(市町村)",
+        "value": "100万円",
+        "topic": "t-zuii"
+      },
+      {
+        "label": "議決がいる工事の請負(市)",
+        "value": "1億5,000万円以上",
+        "topic": "t-gikai-keiyaku"
+      },
+      {
+        "label": "議決がいる工事の請負(町村)",
+        "value": "5,000万円以上",
+        "topic": "t-gikai-keiyaku"
+      },
+      {
+        "label": "議決がいる財産の買入れ・売払い(市)",
+        "value": "2,000万円以上",
+        "topic": "t-gikai-keiyaku"
+      },
+      {
+        "label": "議決がいる土地の面積(市町村)",
+        "value": "1件5,000㎡以上",
+        "topic": "t-gikai-keiyaku"
+      },
+      {
+        "label": "会計年度",
+        "value": "4月1日〜3月31日",
+        "topic": "t-yosan"
+      }
+    ]
+  }
+]

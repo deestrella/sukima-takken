@@ -1,0 +1,9 @@
+{
+  "name": "すきま宅建＋α for…",
+  "short_name": "すきま宅建＋α",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fbf7f0",
+  "theme_color": "#1f7a8c",
+  "lang": "ja"
+}

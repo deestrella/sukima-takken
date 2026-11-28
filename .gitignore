@@ -1,0 +1,9 @@
+node_modules/
+# 公開しないもの(メモ・設計資料・テスト・作業用)
+CLAUDE.md
+docs/
+design/
+tests/
+package.json
+package-lock.json
+*.png
