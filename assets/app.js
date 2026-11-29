@@ -595,7 +595,7 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 26;
+const DATA_V = 27;
 async function init() {
   load();
   try {
