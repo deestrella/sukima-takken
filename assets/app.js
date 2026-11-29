@@ -200,7 +200,10 @@ const radarFields = () => D.fields.filter(x => fieldPool(x.id).length);
 const shortName = n => n.replace(/[(（].*[)）]/, '');
 function addSave(now = Date.now()) {
   const s = stats();
-  st.saves = (st.saves || []).concat({ at: now, f: s.f, k: s.k }).slice(-SAVES_MAX);
+  // 前のセーブから1問も解いていなければ、前のセーブを置きかえる(同じ中身が並ばないように)
+  const xs = (st.saves || []).slice();
+  if (xs.length && totalOf(xs[xs.length - 1].k)[0] === totalOf(s.k)[0]) xs.pop();
+  st.saves = xs.concat({ at: now, f: s.f, k: s.k }).slice(-SAVES_MAX);
   save();
 }
 // 比べる相手: いまと解いた回数がちがう、いちばん新しいセーブ
@@ -326,6 +329,15 @@ const fyi = (lines, genba = false) => {
 };
 // 強調: **大事** → 太字、==ちがい== → マーカー(文字を安全にしてから置きかえる)
 const rich = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/==(.+?)==/g, '<mark class="diff">$1</mark>');
+// ○×の短い解説: 強調がなければ、数字(単位つき)と「できない」などの結論を2か所まで自動で太字にする
+const AUTO_NUM = /\d[\d,.]*(?:週間に\d+回|分の\d+|㎡|ha|cm|m|年|か月|日|週間|万円|円|%)(?:以上|以下|未満|以内|まで|をこえる)?/g;
+const AUTO_END = /(できない|できません|いらない|いりません|不要|無効|取り消せない|取り消せません|かからない|かかりません|あたらない|あたりません|問わない|建てられない|建てられません)/g;
+function autoEm(s) {
+  if (!s || /\*\*|==/.test(s)) return s;
+  const hits = [...s.matchAll(AUTO_NUM)].concat([...s.matchAll(AUTO_END)]).slice(0, 2).sort((a, b) => b.index - a.index);
+  for (const m of hits) s = s.slice(0, m.index) + '**' + m[0] + '**' + s.slice(m.index + m[0].length);
+  return s;
+}
 // 一般(法律)と川崎市を並べて比べる
 const hikaku = rows => rows && rows.length ? `<h2>一般と川崎市のちがい</h2><div class="hikaku">${rows.map(r => `
   <div class="hk-row"><p class="hk-pt">${esc(r.point)}</p>
@@ -565,7 +577,10 @@ function viewQuiz(params) {
     const all = s.ok === s.list.length;
     return `<h1>${all ? '全問正解! 🎊' : 'おつかれさまでした 🍵'}</h1>
       ${all ? shiba('joy', '<p>ぜんぶ正解だワン! すごい!</p>', 'joy') : ''}<div class="card"><p>${s.list.length}問中 ${s.ok}問 正解でした。</p><p class="muted">間違えた問題は、また近いうちに出ます。</p></div>
-      <a class="btn wide" href="#/practice">続けて解く</a>
+      <div class="save-nudge"><p class="save-h">💾 結果をセーブしておこう</p>
+        <p class="small">セーブすると、<strong>苦手なところ</strong>がレーダーチャートで分かって、そこだけ<strong>集中して解ける</strong>ワン。前のセーブと比べて、<mark class="diff">どれだけのびたか</mark>も見られるよ</p>
+        <button class="btn wide" id="qsave" type="button">セーブして分析を見る</button></div>
+      <a class="btn wide sub" href="#/practice">続けて解く</a>
       <p class="center"><a href="#/">ホームへ</a></p>`;
   }
   const q = s.list[s.i];
@@ -578,7 +593,7 @@ function viewQuiz(params) {
                 : shiba('think', '<p>ここ、まちがえやすいところだワン。解説をいっしょに見よう</p>', 'mini')) + `
     <div class="result ${good ? 'ok' : 'ng'}">
       <p class="mark">${good ? '正解' : '不正解'} — 答えは ${q.answer ? '○' : '×'}</p>
-      <p>${esc(q.explain)}</p>${q.fig ? figure(q.fig) : ''}${basisLine(q.basis)}
+      <p>${rich(autoEm(q.explain))}</p>${q.fig ? figure(q.fig) : ''}${basisLine(q.basis)}
       ${t ? `<p><a href="#/topic/${t.id}">まとめ「${esc(t.title)}」を読む</a></p>` : ''}
     </div>
     <p><button class="btn wide" id="next">次へ</button></p>`;
@@ -603,7 +618,7 @@ function viewNumQ(s, q, t) {
   const res = !done ? '' : (good ? shiba('say', okMsg, 'mini') : shiba('think', ngMsg, 'mini')) + `
     <div class="result ${good ? 'ok' : 'ng'}">
       <p class="mark">${good ? '正解' : '不正解'}${mc ? '' : ` — 答えは「${esc(c.correct)}」`}</p>
-      ${mc ? `<p>${esc(q.explain)}</p>${basisLine(q.basis)}` : cleanVal(q.full) !== q.full ? `<p>くわしくは: ${esc(q.full)}</p>` : ''}
+      ${mc ? `<p>${rich(q.explain)}</p>${basisLine(q.basis)}` : cleanVal(q.full) !== q.full ? `<p>くわしくは: ${esc(q.full)}</p>` : ''}
       ${t ? `<p><a href="#/topic/${t.id}">まとめ「${esc(t.title)}」を読む</a></p>` : ''}
       ${mc ? '' : `<p class="basis"><a href="#/numbers?f=${esc(q.field)}">🔢 数字まとめ</a>から出題</p>`}
     </div>
@@ -633,6 +648,8 @@ function bindQuiz() {
     saveSession();
     render();
   }));
+  const qs = $('#qsave');
+  if (qs) qs.addEventListener('click', () => { addSave(); location.hash = '#/kiroku?saved=1'; });
   const n = $('#next');
   if (n) n.addEventListener('click', () => { session.i++; session.answered = null; saveSession(); render(); window.scrollTo(0, 0); });
 }
@@ -640,12 +657,19 @@ function bindQuiz() {
 // ---------- 記録を守る ----------
 // 10問以上解いていて、2週間以上書き出していなければ、ホームで知らせる
 const needBackup = () => Object.keys(st.q).length >= 10 && (!st.backupAt || Date.now() - st.backupAt > 14 * DAY);
-function viewKiroku() {
+function viewKiroku(params) {
+  const saved = params && params.get('saved');
   const n = Object.keys(st.q).length;
   const last = st.backupAt ? new Date(st.backupAt).toLocaleDateString('ja-JP') : 'まだ';
   return `
     <h1>💾 回答結果のセーブと分析</h1>
-    <p>学習の記録は、<strong>このスマホのこのブラウザの中だけ</strong>に入っています。セーブすると、コードで控えがとれて、<mark class="diff">前のセーブと比べた分析</mark>が残ります。</p>
+    ${saved ? '<p class="saved-msg">✅ セーブしました。下が、いまの分析です</p>' : ''}
+    <div class="card save-what"><p class="save-h">セーブすると、できること</p><ul>
+      <li><strong>苦手なところが分かる</strong>: 分野ごとの正解率をレーダーチャートで出し、まちがえやすいテーマを教えます</li>
+      <li><strong>集中して対策できる</strong>: 苦手なテーマだけを「ここを解く ▶」で10問まで解けます</li>
+      <li><mark class="diff">のびが見える</mark>: 前のセーブと重ねて比べ、正解率の移り変わりを線で出します</li>
+      <li><strong>記録の控えになる</strong>: コードを残しておけば、機種を変えても戻せます</li></ul>
+      <p class="fyi-note">記録は、このスマホのこのブラウザの中だけに入っています。問題を解き終えた画面からもセーブできます。</p></div>
     <div class="card">
       <h2>① セーブする</h2>
       <p class="muted">いまの記録: ${n}問ぶん / 前にセーブした日: ${esc(last)}</p>
@@ -713,7 +737,7 @@ function render() {
     case 'terms': html = viewTerms(); break;
     case 'term': html = viewTerm(parts[1]); break;
     case 'search': html = viewSearch(params); break;
-    case 'kiroku': html = viewKiroku(); break;
+    case 'kiroku': html = viewKiroku(params); break;
     default: html = viewHome();
   }
   $('#view').innerHTML = html;
@@ -729,7 +753,7 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 34;
+const DATA_V = 35;
 async function init() {
   load();
   try {

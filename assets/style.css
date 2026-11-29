@@ -329,3 +329,11 @@ mark.diff { background: linear-gradient(transparent 55%, #ffd36b 55%); color: in
 .weak-card b { display: block; }
 .weak-card small { color: var(--muted); }
 .small { font-size: .85rem; }
+.save-nudge { margin: 14px 0; padding: 12px 14px; background: #fff4e8; border: 2px solid var(--accent); border-radius: var(--radius); }
+.save-nudge p { margin: 4px 0; }
+.save-h { font-weight: 800; margin: 0 0 4px; }
+.btn.sub { background: #fff; color: var(--main); border: 2px solid var(--main); }
+.saved-msg { background: var(--main-soft); color: var(--main); font-weight: 800; border-radius: 10px; padding: 8px 12px; }
+.save-what ul { margin: 4px 0 6px; padding-left: 1.2em; }
+.save-what li { margin: 4px 0; font-size: .92rem; }
+.save-nudge .btn { margin-top: 10px; }
