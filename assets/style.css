@@ -297,3 +297,5 @@ mark.diff { background: linear-gradient(transparent 55%, #ffd36b 55%); color: in
 .tabs a i { display: block; font-style: normal; font-size: 1.2rem; line-height: 1.4; filter: grayscale(.8); opacity: .7; }
 .tabs a.on { color: var(--main); font-weight: 700; }
 .tabs a.on i { filter: none; opacity: 1; }
+
+.q-breakdown { font-size: .78rem; margin: .5rem 0 0; text-align: center; }

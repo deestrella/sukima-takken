@@ -227,8 +227,9 @@ function parseHash() {
 function viewHome() {
   const now = Date.now();
   const today = todaySet(D.questions, now).length;
-  const learned = D.questions.filter(q => st.q[q.id] && st.q[q.id].box >= 3).length;
-  const pct = D.questions.length ? Math.round(learned / D.questions.length * 100) : 0;
+  const all = allQ();
+  const learned = all.filter(q => st.q[q.id] && st.q[q.id].box >= 3).length;
+  const pct = all.length ? Math.round(learned / all.length * 100) : 0;
   const h = new Date().getHours();
   const hello = h < 11 ? 'おはよう!' : h < 17 ? 'こんにちは!' : 'おつかれさま!';
   const msg = today ? `今日は${today}問いってみよう。1問30秒で大丈夫だワン` : '今日の問題はぜんぶ終わったワン。まとめを読んでみる?';
@@ -239,9 +240,10 @@ function viewHome() {
       <div class="stat">
         <div><b>${today}</b><span class="muted">今日の問題</span></div>
         <div><b>${learned}</b><span class="muted">身についた</span></div>
-        <div><b>${D.questions.length}</b><span class="muted">全部の問題</span></div>
+        <div><b>${all.length}</b><span class="muted">全部の問題</span></div>
       </div>
       <div class="progress" aria-label="身についた割合 ${pct}%"><span style="width:${pct}%"></span></div>
+      <p class="muted small q-breakdown">○× ${D.questions.length}問・数字の4択 ${D.numq.length}問・文章の4択 ${D.mcq.length}問</p>
     </div>
     ${inProgress() ? `<a class="btn wide" href="${esc(session.key)}">続きから解く(${session.i + 1} / ${session.list.length}) ▶</a>`
       : `<a class="btn wide" href="#/quiz">今日の問題をはじめる ▶</a>`}
@@ -595,7 +597,7 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 31;
+const DATA_V = 32;
 async function init() {
   load();
   try {
