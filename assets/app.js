@@ -66,22 +66,37 @@ function record(id, correct, now = Date.now()) {
   r.seen++;
   if (correct) { r.box = Math.min(r.box + 1, INTERVALS.length - 1); }
   else { r.box = 0; r.wrong++; }
-  r.due = now + INTERVALS[r.box] * DAY;
+  // 間違えた問題は、すぐ次の回ではなく少し時間をおいて出す
+  r.due = now + (correct ? INTERVALS[r.box] * DAY : WRONG_WAIT);
   st.q[id] = r;
   save();
 }
+const WRONG_WAIT = 20 * 60 * 1000; // 間違えた問題が次に出るまで(20分)
+const REVIEW_MAX = 5;              // 1回のうち復習は多くてこれだけ。残りは新しい問題
+const shuffle = xs => { const a = xs.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// 新しい問題を分野ごとにまぜ、分野を順にまわして1問ずつ取る(同じ分野ばかり続かないように)
+function spread(qs) {
+  const by = new Map();
+  for (const q of shuffle(qs)) { const f = (topic(q.topic) || {}).field || ''; if (!by.has(f)) by.set(f, []); by.get(f).push(q); }
+  const lanes = shuffle([...by.values()]), out = [];
+  while (lanes.some(l => l.length)) for (const l of lanes) if (l.length) out.push(l.shift());
+  return out;
+}
+// 今日のおまかせ: 復習の時期が来たもの(多くて5問) + 新しい問題。足りなければ復習を増やす。並びはまぜる
 function todaySet(pool, now = Date.now()) {
   const due = pool.filter(q => st.q[q.id] && st.q[q.id].due <= now)
     .sort((a, b) => st.q[a.id].due - st.q[b.id].due);
-  const fresh = pool.filter(q => !st.q[q.id]);
-  return due.concat(fresh).slice(0, DAILY);
+  const fresh = spread(pool.filter(q => !st.q[q.id]));
+  const review = due.slice(0, REVIEW_MAX);
+  const list = review.concat(fresh.slice(0, DAILY - review.length));
+  return shuffle(list.concat(due.slice(REVIEW_MAX, REVIEW_MAX + DAILY - list.length)));
 }
-// 範囲をえらんで解くとき: 復習の時期が来たもの → まだ解いていないもの → 残り(次に出る予定が近い順)
+// 範囲をえらんで解くとき: 上と同じ + 足りなければ残り(次に出る予定が近い順)
 function pickSet(pool, now = Date.now()) {
   const first = todaySet(pool, now);
   if (first.length >= DAILY) return first;
   const rest = pool.filter(q => !first.includes(q)).sort((a, b) => st.q[a.id].due - st.q[b.id].due);
-  return first.concat(rest).slice(0, DAILY);
+  return shuffle(first.concat(rest.slice(0, DAILY - first.length)));
 }
 // まちがえたことがあって、まだ身についていない問題(箱の低い順)
 const weakPool = () => D.questions.filter(q => st.q[q.id] && st.q[q.id].wrong > 0 && st.q[q.id].box < 3)
@@ -477,7 +492,7 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 23;
+const DATA_V = 24;
 async function init() {
   load();
   try {
