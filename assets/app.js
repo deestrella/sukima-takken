@@ -18,6 +18,26 @@ function load() {
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) {}
 }
+// 解いている途中の状態。まとめやホームに行っても、アプリを閉じても、続きから出す(12時間まで)
+const SESSION_KEY = 'tk-session';
+const SESSION_TTL = 12 * 60 * 60 * 1000;
+function saveSession() {
+  try {
+    if (!session) { localStorage.removeItem(SESSION_KEY); return; }
+    const { key, i, ok, answered, label } = session;
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ key, ids: session.list.map(q => q.id), i, ok, answered, label, at: Date.now() }));
+  } catch (e) {}
+}
+function loadSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY));
+    if (!s || !Array.isArray(s.ids) || Date.now() - s.at > SESSION_TTL) return null;
+    const list = s.ids.map(id => byId(D.questions, id));
+    if (list.some(q => !q) || s.i >= list.length) return null; // 問題が変わった・もう終わっている
+    return { key: s.key, list, i: s.i, ok: s.ok, answered: s.answered, label: s.label };
+  } catch (e) { return null; }
+}
+const inProgress = () => session && session.list.length && session.i < session.list.length;
 // 記録を文字列(コード)にする・戻す。日本語がないので base64 でそのまま運べる
 const CODE_HEAD = 'TK1:';
 function exportCode() {
@@ -153,7 +173,8 @@ function viewHome() {
       </div>
       <div class="progress" aria-label="身についた割合 ${pct}%"><span style="width:${pct}%"></span></div>
     </div>
-    <a class="btn wide" href="#/quiz">今日の問題をはじめる ▶</a>
+    ${inProgress() ? `<a class="btn wide" href="${esc(session.key)}">続きから解く(${session.i + 1} / ${session.list.length}) ▶</a>`
+      : `<a class="btn wide" href="#/quiz">今日の問題をはじめる ▶</a>`}
     <div class="quick">
       <a href="#/practice"><span>🎯</span>解き方をえらぶ</a>
       <a href="#/numbers"><span>🔢</span>数字まとめ</a>
@@ -320,6 +341,7 @@ function startSession(params) {
   else if (m === 'weak') { list = weakPool().slice(0, DAILY); label = 'まちがえた問題'; }
   else { list = todaySet(D.questions); }
   session = { key: location.hash, list, i: 0, ok: 0, answered: null, label };
+  saveSession();
 }
 
 function viewQuiz(params) {
@@ -361,10 +383,11 @@ function bindQuiz() {
     session.answered = b.dataset.a === '1';
     if (session.answered === q.answer) session.ok++;
     record(q.id, session.answered === q.answer);
+    saveSession();
     render();
   }));
   const n = $('#next');
-  if (n) n.addEventListener('click', () => { session.i++; session.answered = null; render(); window.scrollTo(0, 0); });
+  if (n) n.addEventListener('click', () => { session.i++; session.answered = null; saveSession(); render(); window.scrollTo(0, 0); });
 }
 
 // ---------- 記録を守る ----------
@@ -454,7 +477,7 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 21;
+const DATA_V = 22;
 async function init() {
   load();
   try {
@@ -465,7 +488,9 @@ async function init() {
     $('#view').innerHTML = '<p>データを読み込めませんでした。電波のよいところで一度開いてください。</p>';
     return;
   }
-  window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/quiz')) session = null; render(); });
+  session = loadSession();
+  // 問題の画面を離れても、途中なら状態を取っておく(終わっていたら捨てる)
+  window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/quiz') && !inProgress()) { session = null; saveSession(); } render(); });
   render();
   askPersist();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
