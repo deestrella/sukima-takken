@@ -137,10 +137,21 @@ function buildNumQ(numbers) {
     return { id: 'num:' + it.label, kind: 'num', field: g.field, topic: it.topic, text: `${it.label}は?`, label: it.label, full: it.value, checked: t ? t.checked : null };
   })).filter(q => numChoices(q.full, q.id));
 }
+// ---------- 文章の4択(data/mc.json) ----------
+function buildMcQ(mc) {
+  return (mc || []).map(q => { const t = byId(D.topics, q.topic); return { ...q, kind: 'mc', field: t ? t.field : null }; });
+}
+// 並びは日ごとの乱数でまぜる(同じ日は同じ並び)
+function mcChoices(q, seed) {
+  const rnd = seeded(seed), xs = q.choices.slice(), out = [];
+  while (xs.length) out.push(xs.splice(Math.floor(rnd() * xs.length), 1)[0]);
+  return { choices: out, correct: q.choices[q.answer] };
+}
 const today = () => new Date().toLocaleDateString('ja-JP');
-const choicesOf = q => numChoices(q.full, q.id + today());
-const allQ = () => D.questions.concat(D.numq);
-const NUM_MAX = 3; // 10問のうち、数字の4択は多くてこれだけ
+const choicesOf = q => q.kind === 'mc' ? mcChoices(q, q.id + today()) : numChoices(q.full, q.id + today());
+const allQ = () => D.questions.concat(D.numq, D.mcq);
+const NUM_MAX = 3; // 10問のうち、4択(数字と文章を合わせて)は多くてこれだけ
+const MC_MAX = 2;  // そのうち文章の4択は多くてこれだけ
 
 // まちがえたことがあって、まだ身についていない問題(箱の低い順)
 const weakPool = () => allQ().filter(q => st.q[q.id] && st.q[q.id].wrong > 0 && st.q[q.id].box < 3)
@@ -357,6 +368,7 @@ function viewPractice() {
       ${row('#/quiz?m=freq', '🔥', '頻出だけ', '🔥毎年出る・⭐よく出るテーマの問題', freq)}
       ${row('#/quiz?m=weak', '😣', 'まちがえた問題', 'まちがえたことがあって、まだ身についていない問題', weak)}
       ${row('#/quiz?m=num', '🔢', '数字の4択だけ', '数字まとめから。似た数字から正しいものをえらぶ', D.numq.length)}
+      ${row('#/quiz?m=mc', '📝', '文章の4択だけ', '本番の試験と同じ形。4つの文から正しい(誤っている)ものをえらぶ', D.mcq.length)}
     </ul>
     ${weak ? '' : shiba('think', '<p>まちがえた問題は、まだないワン。たくさん解くと、ここにたまっていくよ</p>', 'mini')}
     <h2>分野をえらんで解く</h2>
@@ -395,19 +407,22 @@ function bindNumbers() {
 function startSession(params) {
   const t = params.get('t'), f = params.get('f'), m = params.get('m');
   let list, label = '';
-  // ○×に数字の4択を3問までまぜる(足りなければ○×で埋める)
+  // ○×に4択を3問までまぜる(文章の4択を2問まで先に、残りを数字の4択。足りなければ○×で埋める)
   const mixed = (oxPool, nPool, pick) => {
-    const nums = pick(nPool).slice(0, NUM_MAX);
+    const mcs = pick(nPool.filter(q => q.kind === 'mc')).slice(0, MC_MAX);
+    const nums = mcs.concat(pick(nPool.filter(q => q.kind !== 'mc')).slice(0, NUM_MAX - mcs.length));
     const ox = pick(oxPool).slice(0, DAILY - nums.length);
     return shuffle(ox.concat(nums.length + ox.length < DAILY ? pick(nPool).filter(q => !nums.includes(q)).slice(0, DAILY - ox.length - nums.length) : []).concat(nums));
   };
   const freqT = q => { const x = topic(q.topic); return x && x.freq; };
+  const quad = () => D.numq.concat(D.mcq);
   if (t) { list = D.questions.filter(q => q.topic === t); }
-  else if (f) { list = mixed(fieldPool(f), D.numq.filter(q => q.field === f), pickSet); label = field(f)?.name || ''; }
-  else if (m === 'freq') { list = mixed(freqPool(), D.numq.filter(freqT), pickSet); label = '頻出だけ'; }
+  else if (f) { list = mixed(fieldPool(f), quad().filter(q => q.field === f), pickSet); label = field(f)?.name || ''; }
+  else if (m === 'freq') { list = mixed(freqPool(), quad().filter(freqT), pickSet); label = '頻出だけ'; }
   else if (m === 'weak') { list = weakPool().slice(0, DAILY); label = 'まちがえた問題'; }
   else if (m === 'num') { list = pickSet(D.numq); label = '数字の4択'; }
-  else { list = mixed(D.questions, D.numq, todaySet); }
+  else if (m === 'mc') { list = pickSet(D.mcq); label = '文章の4択'; }
+  else { list = mixed(D.questions, quad(), todaySet); }
   session = { key: location.hash, list, i: 0, ok: 0, answered: null, label };
   saveSession();
 }
@@ -426,7 +441,7 @@ function viewQuiz(params) {
   }
   const q = s.list[s.i];
   const t = topic(q.topic);
-  if (q.kind === 'num') return viewNumQ(s, q, t);
+  if (q.kind === 'num' || q.kind === 'mc') return viewNumQ(s, q, t);
   let res = '';
   if (s.answered !== null) {
     const good = s.answered === q.answer;
@@ -446,28 +461,29 @@ function viewQuiz(params) {
     ${s.answered === null ? `<div class="answer"><button data-a="1" aria-label="まる">○</button><button data-a="0" aria-label="ばつ">×</button></div>` : res}`;
 }
 
-// 数字の4択の画面。answered は選んだ選択肢の番号
+// 4択の画面(数字・文章)。answered は選んだ選択肢の番号
 function viewNumQ(s, q, t) {
-  const c = choicesOf(q);
+  const c = choicesOf(q), mc = q.kind === 'mc';
   const done = s.answered !== null, good = done && c.choices[s.answered] === c.correct;
   const btns = c.choices.map((x, i) => {
     const cls = !done ? '' : x === c.correct ? ' class="c-ok"' : i === s.answered ? ' class="c-ng"' : '';
     return `<button type="button" data-c="${i}"${cls}${done ? ' disabled' : ''}>${esc(x)}</button>`;
   }).join('');
-  const res = !done ? '' : (good ? shiba('say', '<p>数字もばっちりだワン</p>', 'mini')
-    : shiba('think', '<p>数字は似たものが多いワン。まとめで見なおそう</p>', 'mini')) + `
+  const okMsg = mc ? '<p>よく読めたワン!</p>' : '<p>数字もばっちりだワン</p>';
+  const ngMsg = mc ? '<p>どこが入れかわっているか、解説で見てみよう</p>' : '<p>数字は似たものが多いワン。まとめで見なおそう</p>';
+  const res = !done ? '' : (good ? shiba('say', okMsg, 'mini') : shiba('think', ngMsg, 'mini')) + `
     <div class="result ${good ? 'ok' : 'ng'}">
-      <p class="mark">${good ? '正解' : '不正解'} — 答えは「${esc(c.correct)}」</p>
-      ${cleanVal(q.full) !== q.full ? `<p>くわしくは: ${esc(q.full)}</p>` : ''}
+      <p class="mark">${good ? '正解' : '不正解'}${mc ? '' : ` — 答えは「${esc(c.correct)}」`}</p>
+      ${mc ? `<p>${esc(q.explain)}</p>${basisLine(q.basis)}` : cleanVal(q.full) !== q.full ? `<p>くわしくは: ${esc(q.full)}</p>` : ''}
       ${t ? `<p><a href="#/topic/${t.id}">まとめ「${esc(t.title)}」を読む</a></p>` : ''}
-      <p class="basis"><a href="#/numbers?f=${esc(q.field)}">🔢 数字まとめ</a>から出題</p>
+      ${mc ? '' : `<p class="basis"><a href="#/numbers?f=${esc(q.field)}">🔢 数字まとめ</a>から出題</p>`}
     </div>
     <p><button class="btn wide" id="next">次へ</button></p>`;
   return `
     <div class="q-bar"><span style="width:${Math.round(s.i / s.list.length * 100)}%"></span></div>
-    <p class="muted">${s.label ? `<span class="mode-l">${esc(s.label)}</span> ` : ''}${s.i + 1} / ${s.list.length}・🔢 数字の4択${hindo(t)}${draft(q)}</p>
+    <p class="muted">${s.label ? `<span class="mode-l">${esc(s.label)}</span> ` : ''}${s.i + 1} / ${s.list.length}・${mc ? '📝 文章の4択' : '🔢 数字の4択'}${hindo(t)}${draft(q)}</p>
     <div class="card q-text">${esc(q.text)}</div>
-    <div class="choices">${btns}</div>${res}`;
+    <div class="choices${mc ? ' long' : ''}">${btns}</div>${res}`;
 }
 
 function bindQuiz() {
@@ -579,14 +595,15 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 25;
+const DATA_V = 26;
 async function init() {
   load();
   try {
-    const [t, terms, questions, numbers] = await Promise.all(
-      ['data/topics.json', 'data/terms.json', 'data/questions.json', 'data/numbers.json'].map(u => fetch(u + '?v=' + DATA_V, { cache: 'no-cache' }).then(r => r.json())));
+    const [t, terms, questions, numbers, mc] = await Promise.all(
+      ['data/topics.json', 'data/terms.json', 'data/questions.json', 'data/numbers.json', 'data/mc.json'].map(u => fetch(u + '?v=' + DATA_V, { cache: 'no-cache' }).then(r => r.json())));
     D = { fields: t.fields, scenes: t.scenes, topics: t.topics, terms, questions, numbers };
     D.numq = buildNumQ(numbers);
+    D.mcq = buildMcQ(mc);
   } catch (e) {
     $('#view').innerHTML = '<p>データを読み込めませんでした。電波のよいところで一度開いてください。</p>';
     return;

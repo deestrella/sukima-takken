@@ -1,9 +1,9 @@
 ﻿// オフラインで動かすための保存係。中身を変えたら VERSION を上げる
-const VERSION = 'tk-v25';
+const VERSION = 'tk-v26';
 const FILES = [
   './', 'index.html', 'assets/style.css', 'assets/figs.js', 'assets/app.js', 'assets/shiba.webp', 'assets/shiba-think.webp',
   'assets/shiba-genba.webp', 'assets/shiba-yorokobi.webp',
-  'data/topics.json', 'data/terms.json', 'data/questions.json', 'data/numbers.json', 'manifest.webmanifest',
+  'data/topics.json', 'data/terms.json', 'data/questions.json', 'data/numbers.json', 'data/mc.json', 'manifest.webmanifest',
 ];
 
 self.addEventListener('install', e => {
