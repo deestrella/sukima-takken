@@ -42,7 +42,7 @@ const inProgress = () => session && session.list.length && session.i < session.l
 const CODE_HEAD = 'TK1:';
 function exportCode() {
   // 数字の4択の ID には日本語が入るので、UTF-8 にしてから base64 にする(前の英数字だけのコードもそのまま読める)
-  return CODE_HEAD + btoa(unescape(encodeURIComponent(JSON.stringify({ q: st.q, at: Date.now() }))));
+  return CODE_HEAD + btoa(unescape(encodeURIComponent(JSON.stringify({ q: st.q, saves: st.saves || [], trap: st.trap || null, at: Date.now() }))));
 }
 function parseCode(text) {
   const s = String(text || '').replace(/\s+/g, '');
@@ -50,19 +50,33 @@ function parseCode(text) {
   try { const o = JSON.parse(decodeURIComponent(escape(atob(s.slice(CODE_HEAD.length))))); return o && o.q && typeof o.q === 'object' ? o : null; } catch (e) { return null; }
 }
 // 読み込みは「合わせる」。同じ問題は、たくさん解いている方(同じならあとに出る方)を残す。今の記録は消さない
-function mergeRecords(inQ) {
+// セーブの控え(saves)は日時で重なりを除いて合わせ、ひっかけの数(trap)は多く数えている方を残す
+function mergeRecords(o) {
   let n = 0;
-  for (const [id, r] of Object.entries(inQ)) {
+  for (const [id, r] of Object.entries(o.q || {})) {
     if (!r || typeof r.box !== 'number' || typeof r.due !== 'number') continue;
     const cur = st.q[id];
     if (!cur || r.seen > cur.seen || (r.seen === cur.seen && r.due > cur.due)) { st.q[id] = { box: r.box, due: r.due, seen: r.seen || 0, wrong: r.wrong || 0 }; n++; }
   }
+  if (Array.isArray(o.saves)) {
+    const by = new Map((st.saves || []).map(s => [s.at, s]));
+    for (const s of o.saves) if (s && typeof s.at === 'number' && s.f && s.k && !by.has(s.at)) by.set(s.at, s);
+    st.saves = [...by.values()].sort((a, b) => a.at - b.at).slice(-SAVES_MAX);
+  }
+  const tn = t => t ? (t.xn || 0) + (t.on || 0) : -1;
+  if (o.trap && tn(o.trap) > tn(st.trap)) st.trap = o.trap;
   save();
   return n;
 }
 
 // ---------- 復習の仕組み ----------
-function record(id, correct, now = Date.now()) {
+// ans: ○×の問題で押した答え(true=○)。ひっかけの数え上げに使う
+function record(id, correct, now = Date.now(), ans) {
+  if (typeof ans === 'boolean') {
+    const t = st.trap = st.trap || { xn: 0, xo: 0, on: 0, ox: 0 };
+    const rightIsO = correct ? ans : !ans;
+    if (rightIsO) { t.on++; if (!ans) t.ox++; } else { t.xn++; if (ans) t.xo++; }
+  }
   const r = st.q[id] || { box: 0, due: 0, seen: 0, wrong: 0 };
   r.seen++;
   if (correct) { r.box = Math.min(r.box + 1, INTERVALS.length - 1); }
@@ -156,6 +170,112 @@ const MC_MAX = 2;  // そのうち文章の4択は多くてこれだけ
 // まちがえたことがあって、まだ身についていない問題(箱の低い順)
 const weakPool = () => allQ().filter(q => st.q[q.id] && st.q[q.id].wrong > 0 && st.q[q.id].box < 3)
   .sort((a, b) => st.q[a.id].box - st.q[b.id].box || st.q[b.id].wrong - st.q[a.id].wrong);
+// ---------- 分析(結果をセーブの画面) ----------
+const SAVES_MAX = 20;   // セーブの控えはこれだけ残す
+const RADAR_MIN = 5;    // 分野の正解率を出すのに要る、解いた回数
+const kindOf = q => q.kind || 'ox';
+const fieldOf = q => q.field || (topic(q.topic) || {}).field;
+// 正解率 = (解いた回数 − 間違えた回数) ÷ 解いた回数。a = [seen, wrong]
+const rate = a => a && a[0] ? (a[0] - a[1]) / a[0] : null;
+const pctText = r => r === null ? 'まだ' : Math.round(r * 100) + '%';
+function stats() {
+  const f = {}, k = { ox: [0, 0], num: [0, 0], mc: [0, 0] }, tp = {};
+  for (const q of allQ()) {
+    const r = st.q[q.id];
+    if (!r || !r.seen) continue;
+    const fid = fieldOf(q), kd = kindOf(q);
+    f[fid] = f[fid] || [0, 0]; f[fid][0] += r.seen; f[fid][1] += r.wrong;
+    k[kd][0] += r.seen; k[kd][1] += r.wrong;
+    const t = tp[q.topic] = tp[q.topic] || { id: q.topic, seen: 0, wrong: 0, weak: 0 };
+    t.seen += r.seen; t.wrong += r.wrong;
+    if (r.wrong > 0 && r.box < 3) t.weak++;
+  }
+  return { f, k, topics: Object.values(tp) };
+}
+const totalOf = k => Object.values(k || {}).reduce((s, a) => [s[0] + a[0], s[1] + a[1]], [0, 0]);
+// 苦手テーマ: 3回以上解いて間違いがあるもの。まだ身についていない問題が多い順 → 正解率の低い順
+const weakTopics = s => s.topics.filter(t => t.seen >= 3 && t.wrong > 0 && topic(t.id))
+  .sort((a, b) => b.weak - a.weak || rate([a.seen, a.wrong]) - rate([b.seen, b.wrong])).slice(0, 5);
+const radarFields = () => D.fields.filter(x => fieldPool(x.id).length);
+const shortName = n => n.replace(/[(（].*[)）]/, '');
+function addSave(now = Date.now()) {
+  const s = stats();
+  st.saves = (st.saves || []).concat({ at: now, f: s.f, k: s.k }).slice(-SAVES_MAX);
+  save();
+}
+// 比べる相手: いまと解いた回数がちがう、いちばん新しいセーブ
+const prevSave = cur => (st.saves || []).slice().reverse().find(sv => totalOf(sv.k)[0] !== totalOf(cur.k)[0]) || null;
+function radarSvg(cur, prev) {
+  const fs = radarFields(), n = fs.length, cx = 180, cy = 150, R = 92;
+  const pt = (i, v) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v]; };
+  const poly = vs => vs.map((v, i) => pt(i, v || 0).map(x => x.toFixed(1)).join(',')).join(' ');
+  const val = src => fs.map(x => { const a = src && src[x.id]; return a && a[0] >= RADAR_MIN ? rate(a) : null; });
+  const cv = val(cur), pv = prev ? val(prev) : null;
+  const grid = [0.25, 0.5, 0.75, 1].map(g => `<polygon class="rd-grid" points="${poly(fs.map(() => g))}"/>`).join('')
+    + fs.map((_, i) => { const [x, y] = pt(i, 1); return `<line class="rd-grid" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`; }).join('');
+  const labels = fs.map((x, i) => {
+    const [px, py] = pt(i, 1.2), anc = px < cx - 8 ? 'end' : px > cx + 8 ? 'start' : 'middle';
+    return `<text class="rd-l" x="${px.toFixed(1)}" y="${(py - 4).toFixed(1)}" text-anchor="${anc}">${esc(x.icon)}${esc(shortName(x.name))}<tspan class="rd-v${cv[i] === null ? ' rd-na' : ''}" x="${px.toFixed(1)}" dy="1.25em">${pctText(cv[i])}</tspan></text>`;
+  }).join('');
+  const dots = cv.map((v, i) => v === null ? '' : (([x, y]) => `<circle class="rd-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5"/>`)(pt(i, v))).join('');
+  return `<svg class="radar" viewBox="0 0 360 300" role="img" aria-label="分野ごとの正解率のレーダーチャート">
+    ${grid}${pv && pv.some(v => v !== null) ? `<polygon class="rd-prev" points="${poly(pv)}"/>` : ''}
+    ${cv.some(v => v !== null) ? `<polygon class="rd-cur" points="${poly(cv)}"/>` : ''}${dots}${labels}</svg>`;
+}
+// セーブごとの全体の正解率の線
+function lineSvg(saves) {
+  const ps = saves.map(s => ({ at: s.at, r: rate(totalOf(s.k)) })).filter(p => p.r !== null);
+  if (ps.length < 2) return '';
+  const W = 320, H = 130, L = 34, T = 12, B = 24, w = W - L - 10, h = H - T - B;
+  const xy = (p, i) => [L + w * i / (ps.length - 1), T + h * (1 - p.r)];
+  const d = (at => new Date(at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' }));
+  return `<svg class="line" viewBox="0 0 ${W} ${H}" role="img" aria-label="セーブごとの正解率">
+    ${[0, 0.5, 1].map(g => `<line class="rd-grid" x1="${L}" x2="${W - 10}" y1="${T + h * (1 - g)}" y2="${T + h * (1 - g)}"/><text class="ln-y" x="${L - 4}" y="${T + h * (1 - g) + 4}" text-anchor="end">${g * 100}%</text>`).join('')}
+    <polyline class="ln" points="${ps.map((p, i) => xy(p, i).map(x => x.toFixed(1)).join(',')).join(' ')}"/>
+    ${ps.map((p, i) => { const [x, y] = xy(p, i); return `<circle class="rd-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"/>`; }).join('')}
+    <text class="ln-y" x="${L}" y="${H - 6}">${d(ps[0].at)}</text><text class="ln-y" x="${W - 10}" y="${H - 6}" text-anchor="end">${d(ps[ps.length - 1].at)}</text></svg>`;
+}
+function analysisHtml() {
+  const cur = stats(), tot = totalOf(cur.k);
+  if (tot[0] < 10) return shiba('think', `<p>分析するには、もう少し解いてほしいワン。まず10問いってみよう(いま${tot[0]}回)</p>`, 'mini')
+    + `<a class="btn wide" href="#/quiz">今日の問題をはじめる ▶</a>`;
+  const prev = prevSave(cur), fs = radarFields();
+  const ok = id => cur.f[id] && cur.f[id][0] >= RADAR_MIN;
+  // 柴犬のひとこと: 前回からいちばんのびた分野 → なければ、いちばん低い分野
+  let best = null;
+  if (prev) for (const x of fs) { const a = rate(prev.f[x.id]), b = rate(cur.f[x.id]); if (ok(x.id) && prev.f[x.id] && prev.f[x.id][0] >= RADAR_MIN && b - a >= 0.03 && (!best || b - a > best.d)) best = { x, a, b, d: b - a }; }
+  const low = fs.filter(x => ok(x.id)).sort((a, b) => rate(cur.f[a.id]) - rate(cur.f[b.id]))[0];
+  const msg = best ? `<p>前のセーブより、<strong>${esc(shortName(best.x.name))}</strong>が ${pctText(best.a)} → ${pctText(best.b)} にのびたワン!</p>`
+    : low ? `<p><strong>${esc(shortName(low.name))}</strong>(${pctText(rate(cur.f[low.id]))})が、ちょっと苦手かもワン。下のテーマから解いてみよう</p>`
+    : '<p>分野ごとに5回ずつ解くと、チャートの形が見えてくるワン</p>';
+  const kinds = [['ox', '○×'], ['num', '数字の4択'], ['mc', '文章の4択']].map(([id, name]) => {
+    const r = rate(cur.k[id]);
+    return `<li><span class="bar-l">${name}</span><span class="kbar"><span style="width:${r === null ? 0 : Math.round(r * 100)}%"></span></span><span class="bar-v">${pctText(r)}</span></li>`;
+  }).join('');
+  const t = st.trap, xr = t && t.xn >= 10 ? t.xo / t.xn : null, or = t && t.on >= 10 ? t.ox / t.on : null;
+  const trap = xr === null ? '<p class="muted small">ひっかけの傾向: ○×を「×が正解」の問題で10問ほど解くと出ます(11/29から記録)</p>'
+    : `<p class="small">「×が正解」の問題で○と答えた: <strong>${Math.round(xr * 100)}%</strong>(${t.xo}/${t.xn})${or !== null ? ` / 「○が正解」で×と答えた: ${Math.round(or * 100)}%` : ''}</p>
+      ${or !== null && xr - or >= 0.1 ? '<p class="small">→ <mark class="diff">ひっかけ(一部だけ入れかえた文)に乗りやすい</mark>かも。「どこが違うか」を探しながら読もう</p>' : ''}`;
+  const wt = weakTopics(cur);
+  const line = lineSvg(st.saves || []);
+  return `
+    ${shiba('say', msg, 'mini')}
+    <div class="card">${radarSvg(cur.f, prev && prev.f)}
+      <p class="muted small rd-key"><span class="rd-k-cur"></span>いま ${prev ? `<span class="rd-k-prev"></span>前のセーブ(${new Date(prev.at).toLocaleDateString('ja-JP')})` : ''} ・解いた回数が${RADAR_MIN}回未満の分野は「まだ」</p></div>
+    <h2>📈 傾向</h2>
+    <div class="card">
+      ${line ? `<p class="small"><b>セーブごとの正解率</b></p>${line}` : '<p class="muted small">セーブを2回すると、正解率の移り変わりが線で出ます</p>'}
+      <p class="small"><b>問題の形ごとの正解率</b></p><ul class="bars">${kinds}</ul>
+      ${trap}
+    </div>
+    <h2>🎯 ここが分かってないかも</h2>
+    ${wt.length ? `<ul class="weak">${wt.map(x => { const tp = topic(x.id); return `
+      <li><p><b>${esc(tp.title)}</b> <span class="muted small">${esc(shortName(field(tp.field)?.name || ''))}</span></p>
+        <p class="muted small">正解率 ${pctText(rate([x.seen, x.wrong]))}(${x.seen}回中 ${x.wrong}回まちがい)${x.weak ? `・まだ身についていない問題 ${x.weak}問` : ''}</p>
+        <p class="weak-btns"><a class="chip" href="#/topic/${tp.id}">まとめを読む</a><a class="chip" aria-pressed="true" href="#/quiz?w=${tp.id}">ここを解く ▶</a></p></li>`; }).join('')}</ul>`
+      : '<p class="muted">いまのところ、苦手なテーマは見つかっていないワン。</p>'}`;
+}
+
 const freqPool = () => D.questions.filter(q => { const t = byId(D.topics, q.topic); return t && t.freq; });
 const fieldPool = f => D.questions.filter(q => { const t = byId(D.topics, q.topic); return t && t.field === f; });
 
@@ -250,9 +370,10 @@ function viewHome() {
     <div class="quick">
       <a href="#/practice"><span>🎯</span>解き方をえらぶ</a>
       <a href="#/numbers"><span>🔢</span>数字まとめ</a>
-      <a href="#/kiroku"><span>💾</span>記録を守る</a>
+      <a href="#/kiroku"><span>💾</span>結果をセーブ</a>
     </div>
-    ${needBackup() ? `<p class="kiroku-nudge"><a href="#/kiroku">💾 しばらく記録を書き出していません。コピーしておくと安心です</a></p>` : ''}
+    ${needBackup() ? `<p class="kiroku-nudge"><a href="#/kiroku">💾 しばらく結果をセーブしていません。セーブすると分析も見られます</a></p>` : ''}
+    ${(w => w ? `<a class="weak-card" href="#/kiroku"><span>🎯</span><span><b>苦手かも: ${esc(topic(w.id).title)}</b><small>正解率 ${pctText(rate([w.seen, w.wrong]))} ・押すと分析へ</small></span></a>` : '')(weakTopics(stats())[0])}
     <h2>分野からえらぶ</h2>
     <ul class="fields">${D.fields.map(f => {
       const n = D.topics.filter(t => t.field === f.id).length;
@@ -407,7 +528,7 @@ function bindNumbers() {
 
 // ---------- 一問一答 ----------
 function startSession(params) {
-  const t = params.get('t'), f = params.get('f'), m = params.get('m');
+  const t = params.get('t'), f = params.get('f'), m = params.get('m'), w = params.get('w');
   let list, label = '';
   // ○×に4択を3問までまぜる(文章の4択を2問まで先に、残りを数字の4択。足りなければ○×で埋める)
   const mixed = (oxPool, nPool, pick) => {
@@ -419,6 +540,12 @@ function startSession(params) {
   const freqT = q => { const x = topic(q.topic); return x && x.freq; };
   const quad = () => D.numq.concat(D.mcq);
   if (t) { list = D.questions.filter(q => q.topic === t); }
+  else if (w) {
+    // 苦手テーマを集中して: ○×・数字・文章の4択をまぜ、まだ身についていない問題 → まだ解いていない問題 → 残り の順に10問まで
+    const r = q => st.q[q.id], rank = q => r(q) && r(q).wrong > 0 && r(q).box < 3 ? 0 : !r(q) ? 1 : 2;
+    list = shuffle(shuffle(allQ().filter(q => q.topic === w)).sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? r(a).due - r(b).due : 0)).slice(0, DAILY));
+    label = 'ここを集中: ' + (topic(w)?.title || '');
+  }
   else if (f) { list = mixed(fieldPool(f), quad().filter(q => q.field === f), pickSet); label = field(f)?.name || ''; }
   else if (m === 'freq') { list = mixed(freqPool(), quad().filter(freqT), pickSet); label = '頻出だけ'; }
   else if (m === 'weak') { list = weakPool().slice(0, DAILY); label = 'まちがえた問題'; }
@@ -502,7 +629,7 @@ function bindQuiz() {
     const q = session.list[session.i];
     session.answered = b.dataset.a === '1';
     if (session.answered === q.answer) session.ok++;
-    record(q.id, session.answered === q.answer);
+    record(q.id, session.answered === q.answer, Date.now(), session.answered);
     saveSession();
     render();
   }));
@@ -517,16 +644,18 @@ function viewKiroku() {
   const n = Object.keys(st.q).length;
   const last = st.backupAt ? new Date(st.backupAt).toLocaleDateString('ja-JP') : 'まだ';
   return `
-    <h1>💾 記録を守る</h1>
-    <p>学習の記録は、<strong>このスマホのこのブラウザの中だけ</strong>に入っています。ブラウザのデータを消したり、機種を変えたりすると消えます。</p>
+    <h1>💾 回答結果のセーブと分析</h1>
+    <p>学習の記録は、<strong>このスマホのこのブラウザの中だけ</strong>に入っています。セーブすると、コードで控えがとれて、<mark class="diff">前のセーブと比べた分析</mark>が残ります。</p>
     <div class="card">
-      <h2>① 書き出す(控えをとる)</h2>
-      <p class="muted">いまの記録: ${n}問ぶん / 前に書き出した日: ${esc(last)}</p>
-      <button class="btn wide" id="kcopy" type="button">記録のコードをコピーする</button>
+      <h2>① セーブする</h2>
+      <p class="muted">いまの記録: ${n}問ぶん / 前にセーブした日: ${esc(last)}</p>
+      <button class="btn wide" id="kcopy" type="button">セーブしてコードをコピー</button>
       <textarea id="kout" class="kcode" readonly rows="3" aria-label="記録のコード" hidden></textarea>
       <p class="muted" id="kmsg1" aria-live="polite"></p>
-      <p class="fyi-note">コピーしたら、メモ帳や自分あてのメッセージに貼っておいてください。</p>
+      <p class="fyi-note">コピーしたら、メモ帳や自分あてのメッセージに貼っておいてください。機種を変えたときに戻せます。</p>
     </div>
+    <div id="kana">${analysisHtml()}</div>
+    <h2>記録を戻す・消えにくくする</h2>
     <div class="card">
       <h2>② 読み込む(戻す)</h2>
       <textarea id="kin" class="kcode" rows="3" placeholder="TK1: ではじまるコードを貼る" aria-label="読み込むコード"></textarea>
@@ -543,6 +672,8 @@ function viewKiroku() {
 function bindKiroku() {
   const out = $('#kout'), m1 = $('#kmsg1');
   $('#kcopy').addEventListener('click', () => {
+    if (totalOf(stats().k)[0]) addSave();
+    $('#kana').innerHTML = analysisHtml();
     const code = exportCode();
     out.value = code; out.hidden = false;
     const done = () => { st.backupAt = Date.now(); save(); };
@@ -554,8 +685,9 @@ function bindKiroku() {
   $('#kload').addEventListener('click', () => {
     const o = parseCode($('#kin').value);
     if (!o) { $('#kmsg2').textContent = 'コードが読めませんでした。TK1: から最後まで貼ってください。'; return; }
-    const n = mergeRecords(o.q);
+    const n = mergeRecords(o);
     $('#kmsg2').textContent = `${n}問ぶんの記録を戻しました。`;
+    $('#kana').innerHTML = analysisHtml();
   });
   const p = $('#kpersist');
   if (navigator.storage && navigator.storage.persisted) {
@@ -597,7 +729,7 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 32;
+const DATA_V = 33;
 async function init() {
   load();
   try {

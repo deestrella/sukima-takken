@@ -299,3 +299,33 @@ mark.diff { background: linear-gradient(transparent 55%, #ffd36b 55%); color: in
 .tabs a.on i { filter: none; opacity: 1; }
 
 .q-breakdown { font-size: .78rem; margin: .5rem 0 0; text-align: center; }
+
+/* 回答結果のセーブと分析 */
+.radar, .line { display: block; width: 100%; height: auto; }
+.radar { max-width: 420px; margin: 0 auto; }
+.rd-grid { fill: none; stroke: var(--line); stroke-width: 1; }
+.rd-cur { fill: rgba(31, 122, 140, .22); stroke: var(--main); stroke-width: 2.5; stroke-linejoin: round; }
+.rd-prev { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; }
+.rd-dot { fill: var(--main); }
+.rd-l { font-size: 11px; fill: var(--ink); font-weight: 700; }
+.rd-v { font-size: 12px; fill: var(--main); font-weight: 800; }
+.rd-na { fill: var(--muted); font-weight: 400; }
+.rd-key { text-align: center; }
+.rd-k-cur, .rd-k-prev { display: inline-block; width: 18px; height: 0; vertical-align: middle; margin: 0 4px 0 8px; border-top: 3px solid var(--main); }
+.rd-k-prev { border-top: 3px dashed var(--accent); }
+.ln { fill: none; stroke: var(--main); stroke-width: 2.5; stroke-linejoin: round; }
+.ln-y { font-size: 10px; fill: var(--muted); }
+.bars { list-style: none; padding: 0; margin: 4px 0 12px; }
+.bars li { display: grid; grid-template-columns: 6.5em 1fr 3em; align-items: center; gap: 8px; margin: 6px 0; font-size: .9rem; }
+.kbar { height: 10px; background: var(--main-soft); border-radius: 999px; overflow: hidden; }
+.kbar span { display: block; height: 100%; background: var(--grad); border-radius: 999px; }
+.bar-v { text-align: right; font-weight: 800; }
+.weak { list-style: none; padding: 0; margin: 0; }
+.weak li { background: var(--card); border: 2px solid var(--main-soft); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 10px; }
+.weak li p { margin: 2px 0; }
+.weak-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
+.weak-card { display: flex; gap: 10px; align-items: center; margin: 10px 0 0; padding: 10px 12px; background: #fff4e8; border: 2px solid var(--accent); border-radius: var(--radius); color: var(--ink); text-decoration: none; }
+.weak-card > span:first-child { font-size: 22px; }
+.weak-card b { display: block; }
+.weak-card small { color: var(--muted); }
+.small { font-size: .85rem; }
