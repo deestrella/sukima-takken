@@ -32,7 +32,7 @@ function loadSession() {
   try {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY));
     if (!s || !Array.isArray(s.ids) || Date.now() - s.at > SESSION_TTL) return null;
-    const list = s.ids.map(id => byId(D.questions, id));
+    const list = s.ids.map(id => byId(allQ(), id));
     if (list.some(q => !q) || s.i >= list.length) return null; // 問題が変わった・もう終わっている
     return { key: s.key, list, i: s.i, ok: s.ok, answered: s.answered, label: s.label };
   } catch (e) { return null; }
@@ -41,12 +41,13 @@ const inProgress = () => session && session.list.length && session.i < session.l
 // 記録を文字列(コード)にする・戻す。日本語がないので base64 でそのまま運べる
 const CODE_HEAD = 'TK1:';
 function exportCode() {
-  return CODE_HEAD + btoa(JSON.stringify({ q: st.q, at: Date.now() }));
+  // 数字の4択の ID には日本語が入るので、UTF-8 にしてから base64 にする(前の英数字だけのコードもそのまま読める)
+  return CODE_HEAD + btoa(unescape(encodeURIComponent(JSON.stringify({ q: st.q, at: Date.now() }))));
 }
 function parseCode(text) {
   const s = String(text || '').replace(/\s+/g, '');
   if (!s.startsWith(CODE_HEAD)) return null;
-  try { const o = JSON.parse(atob(s.slice(CODE_HEAD.length))); return o && o.q && typeof o.q === 'object' ? o : null; } catch (e) { return null; }
+  try { const o = JSON.parse(decodeURIComponent(escape(atob(s.slice(CODE_HEAD.length))))); return o && o.q && typeof o.q === 'object' ? o : null; } catch (e) { return null; }
 }
 // 読み込みは「合わせる」。同じ問題は、たくさん解いている方(同じならあとに出る方)を残す。今の記録は消さない
 function mergeRecords(inQ) {
@@ -98,8 +99,51 @@ function pickSet(pool, now = Date.now()) {
   const rest = pool.filter(q => !first.includes(q)).sort((a, b) => st.q[a.id].due - st.q[b.id].due);
   return shuffle(first.concat(rest.slice(0, DAILY - first.length)));
 }
+// ---------- 数字の4択(数字まとめから自動で作る) ----------
+// はずれは、正解の数字の1つを「まちがえやすい近い数字」に入れかえて作る
+const LADDER = [0.1, 0.2, 0.25, 0.3, 0.5, 0.8, 1, 1.2, 1.4, 1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 20, 23, 25, 30, 31, 34, 40, 45, 50, 60, 66, 70, 80, 90, 100, 120, 150, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1500, 2000, 3000, 5000, 10000, 20000, 30000, 50000];
+const DENOM = [2, 3, 4, 5, 6, 10]; // 「〇分の」の分母に使う数
+// 日をもとにした決まった乱数(同じ日は同じ選択肢・並び。途中から再開しても変わらない)
+function seeded(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
+const cleanVal = v => v.replace(/[（(][^）)]*[）)]/g, '').trim();
+function numChoices(value, seed) {
+  const base = cleanVal(value);
+  const re = /\d[\d,]*(?:\.\d+)?/g;
+  const nums = [...base.matchAll(re)].map(m => ({ s: m[0], i: m.index, n: Number(m[0].replace(/,/g, '')) }))
+    .filter(x => !/^[戸件]/.test(base.slice(x.i + x.s.length))); // 「1戸」「1件」の数は変えない
+  if (!nums.length) return null;
+  const rnd = seeded(seed), fmt = (n, like) => like.includes(',') || n >= 1000 && /,/.test(base) ? n.toLocaleString('en-US') : String(n);
+  const all = nums.map(x => x.n), outs = new Set([base]);
+  for (let tries = 0; outs.size < 4 && tries < 60; tries++) {
+    const x = nums[Math.floor(rnd() * nums.length)];
+    const isDen = base.slice(x.i + x.s.length).startsWith('分の');
+    const near = (isDen ? DENOM : LADDER).filter(n => n !== x.n && n >= x.n / 4 && n <= x.n * 4 && !all.includes(n) && (Number.isInteger(x.n) ? Number.isInteger(n) : true));
+    if (!near.length) continue;
+    // 近い数字ほど選ばれやすく
+    near.sort((a, b) => Math.abs(Math.log(a / x.n)) - Math.abs(Math.log(b / x.n)));
+    const n = near[Math.floor(Math.pow(rnd(), 1.5) * Math.min(near.length, 6))];
+    const s = base.slice(0, x.i) + fmt(n, x.s) + base.slice(x.i + x.s.length);
+    if (/(\d+)分の(\d+)/.test(s) && s.match(/(\d+)分の(\d+)/g).some(f => { const [a, b] = f.split('分の').map(Number); return b >= a; })) continue; // 2分の3 のような形はださない
+    outs.add(s);
+  }
+  if (outs.size < 4) return null;
+  const xs = [...outs], out = [];
+  while (xs.length) out.push(xs.splice(Math.floor(rnd() * xs.length), 1)[0]);
+  return { choices: out, correct: base };
+}
+function buildNumQ(numbers) {
+  return (numbers || []).flatMap(g => g.items.map(it => {
+    const t = byId(D.topics, it.topic);
+    return { id: 'num:' + it.label, kind: 'num', field: g.field, topic: it.topic, text: `${it.label}は?`, label: it.label, full: it.value, checked: t ? t.checked : null };
+  })).filter(q => numChoices(q.full, q.id));
+}
+const today = () => new Date().toLocaleDateString('ja-JP');
+const choicesOf = q => numChoices(q.full, q.id + today());
+const allQ = () => D.questions.concat(D.numq);
+const NUM_MAX = 3; // 10問のうち、数字の4択は多くてこれだけ
+
 // まちがえたことがあって、まだ身についていない問題(箱の低い順)
-const weakPool = () => D.questions.filter(q => st.q[q.id] && st.q[q.id].wrong > 0 && st.q[q.id].box < 3)
+const weakPool = () => allQ().filter(q => st.q[q.id] && st.q[q.id].wrong > 0 && st.q[q.id].box < 3)
   .sort((a, b) => st.q[a.id].box - st.q[b.id].box || st.q[b.id].wrong - st.q[a.id].wrong);
 const freqPool = () => D.questions.filter(q => { const t = byId(D.topics, q.topic); return t && t.freq; });
 const fieldPool = f => D.questions.filter(q => { const t = byId(D.topics, q.topic); return t && t.field === f; });
@@ -312,6 +356,7 @@ function viewPractice() {
       ${row('#/quiz', '📅', '今日のおまかせ', '復習の時期が来た問題と、新しい問題', today)}
       ${row('#/quiz?m=freq', '🔥', '頻出だけ', '🔥毎年出る・⭐よく出るテーマの問題', freq)}
       ${row('#/quiz?m=weak', '😣', 'まちがえた問題', 'まちがえたことがあって、まだ身についていない問題', weak)}
+      ${row('#/quiz?m=num', '🔢', '数字の4択だけ', '数字まとめから。似た数字から正しいものをえらぶ', D.numq.length)}
     </ul>
     ${weak ? '' : shiba('think', '<p>まちがえた問題は、まだないワン。たくさん解くと、ここにたまっていくよ</p>', 'mini')}
     <h2>分野をえらんで解く</h2>
@@ -350,11 +395,19 @@ function bindNumbers() {
 function startSession(params) {
   const t = params.get('t'), f = params.get('f'), m = params.get('m');
   let list, label = '';
+  // ○×に数字の4択を3問までまぜる(足りなければ○×で埋める)
+  const mixed = (oxPool, nPool, pick) => {
+    const nums = pick(nPool).slice(0, NUM_MAX);
+    const ox = pick(oxPool).slice(0, DAILY - nums.length);
+    return shuffle(ox.concat(nums.length + ox.length < DAILY ? pick(nPool).filter(q => !nums.includes(q)).slice(0, DAILY - ox.length - nums.length) : []).concat(nums));
+  };
+  const freqT = q => { const x = topic(q.topic); return x && x.freq; };
   if (t) { list = D.questions.filter(q => q.topic === t); }
-  else if (f) { list = pickSet(fieldPool(f)); label = field(f)?.name || ''; }
-  else if (m === 'freq') { list = pickSet(freqPool()); label = '頻出だけ'; }
+  else if (f) { list = mixed(fieldPool(f), D.numq.filter(q => q.field === f), pickSet); label = field(f)?.name || ''; }
+  else if (m === 'freq') { list = mixed(freqPool(), D.numq.filter(freqT), pickSet); label = '頻出だけ'; }
   else if (m === 'weak') { list = weakPool().slice(0, DAILY); label = 'まちがえた問題'; }
-  else { list = todaySet(D.questions); }
+  else if (m === 'num') { list = pickSet(D.numq); label = '数字の4択'; }
+  else { list = mixed(D.questions, D.numq, todaySet); }
   session = { key: location.hash, list, i: 0, ok: 0, answered: null, label };
   saveSession();
 }
@@ -373,6 +426,7 @@ function viewQuiz(params) {
   }
   const q = s.list[s.i];
   const t = topic(q.topic);
+  if (q.kind === 'num') return viewNumQ(s, q, t);
   let res = '';
   if (s.answered !== null) {
     const good = s.answered === q.answer;
@@ -392,7 +446,40 @@ function viewQuiz(params) {
     ${s.answered === null ? `<div class="answer"><button data-a="1" aria-label="まる">○</button><button data-a="0" aria-label="ばつ">×</button></div>` : res}`;
 }
 
+// 数字の4択の画面。answered は選んだ選択肢の番号
+function viewNumQ(s, q, t) {
+  const c = choicesOf(q);
+  const done = s.answered !== null, good = done && c.choices[s.answered] === c.correct;
+  const btns = c.choices.map((x, i) => {
+    const cls = !done ? '' : x === c.correct ? ' class="c-ok"' : i === s.answered ? ' class="c-ng"' : '';
+    return `<button type="button" data-c="${i}"${cls}${done ? ' disabled' : ''}>${esc(x)}</button>`;
+  }).join('');
+  const res = !done ? '' : (good ? shiba('say', '<p>数字もばっちりだワン</p>', 'mini')
+    : shiba('think', '<p>数字は似たものが多いワン。まとめで見なおそう</p>', 'mini')) + `
+    <div class="result ${good ? 'ok' : 'ng'}">
+      <p class="mark">${good ? '正解' : '不正解'} — 答えは「${esc(c.correct)}」</p>
+      ${cleanVal(q.full) !== q.full ? `<p>くわしくは: ${esc(q.full)}</p>` : ''}
+      ${t ? `<p><a href="#/topic/${t.id}">まとめ「${esc(t.title)}」を読む</a></p>` : ''}
+      <p class="basis"><a href="#/numbers?f=${esc(q.field)}">🔢 数字まとめ</a>から出題</p>
+    </div>
+    <p><button class="btn wide" id="next">次へ</button></p>`;
+  return `
+    <div class="q-bar"><span style="width:${Math.round(s.i / s.list.length * 100)}%"></span></div>
+    <p class="muted">${s.label ? `<span class="mode-l">${esc(s.label)}</span> ` : ''}${s.i + 1} / ${s.list.length}・🔢 数字の4択${hindo(t)}${draft(q)}</p>
+    <div class="card q-text">${esc(q.text)}</div>
+    <div class="choices">${btns}</div>${res}`;
+}
+
 function bindQuiz() {
+  document.querySelectorAll('.choices button:not([disabled])').forEach(b => b.addEventListener('click', () => {
+    const q = session.list[session.i], c = choicesOf(q);
+    session.answered = Number(b.dataset.c);
+    const good = c.choices[session.answered] === c.correct;
+    if (good) session.ok++;
+    record(q.id, good);
+    saveSession();
+    render();
+  }));
   document.querySelectorAll('.answer button').forEach(b => b.addEventListener('click', () => {
     const q = session.list[session.i];
     session.answered = b.dataset.a === '1';
@@ -492,13 +579,14 @@ function render() {
 }
 
 // データを直したら上げる(ブラウザに古いデータが残らないように。sw.js の VERSION と同じ数字にする)
-const DATA_V = 24;
+const DATA_V = 25;
 async function init() {
   load();
   try {
     const [t, terms, questions, numbers] = await Promise.all(
       ['data/topics.json', 'data/terms.json', 'data/questions.json', 'data/numbers.json'].map(u => fetch(u + '?v=' + DATA_V, { cache: 'no-cache' }).then(r => r.json())));
     D = { fields: t.fields, scenes: t.scenes, topics: t.topics, terms, questions, numbers };
+    D.numq = buildNumQ(numbers);
   } catch (e) {
     $('#view').innerHTML = '<p>データを読み込めませんでした。電波のよいところで一度開いてください。</p>';
     return;

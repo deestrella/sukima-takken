@@ -99,6 +99,18 @@ h2 { font-size: 1.05rem; margin: 20px 0 8px; }
 }
 .answer button[data-a="0"] { border-color: var(--ng); color: var(--ng); box-shadow: 0 3px 0 var(--ng); }
 .answer button:active { transform: translateY(3px); box-shadow: none; }
+/* 数字の4択 */
+.choices { display: grid; gap: 10px; margin-top: 12px; }
+.choices button {
+  font: inherit; font-size: 1.15rem; font-weight: 700; padding: 14px 12px; text-align: left;
+  border-radius: var(--radius); border: 2px solid var(--main); background: var(--card); color: var(--text, inherit);
+  box-shadow: 0 3px 0 var(--main); cursor: pointer;
+}
+.choices button:active { transform: translateY(3px); box-shadow: none; }
+.choices button:disabled { cursor: default; opacity: .55; box-shadow: none; }
+.choices button.c-ok { opacity: 1; border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.choices button.c-ok::after { content: " ✓ 正解"; font-size: .85rem; }
+.choices button.c-ng { opacity: 1; border-color: var(--ng); background: var(--ng-soft); color: var(--ng); }
 .result { border-radius: var(--radius); padding: 12px 14px; margin-top: 12px; animation: pop .35s ease-out; }
 .result.ok .mark::before { content: "🎉 "; }
 .result.ng .mark::before { content: "💡 "; }
